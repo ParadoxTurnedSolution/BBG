@@ -1,4 +1,4 @@
-"""Draws BBG's icon and writes macos/BBG.icns and the GUI's PNG.
+"""Draws BBG's icon and writes macos/BBG.icns, windows/BBG.ico and the GUI's PNG.
 
     python macos/make_icon.py
 
@@ -78,9 +78,19 @@ def write_icns(path: Path, master: np.ndarray) -> None:
     path.write_bytes(b"icns" + struct.pack(">I", len(chunks) + 8) + chunks)
 
 
+def write_ico(path: Path, master: np.ndarray) -> None:
+    """Windows icon with the sizes Explorer, the taskbar and Start use."""
+    from PIL import Image
+
+    Image.fromarray(master, "RGBA").save(
+        path, format="ICO", sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48),
+                                   (64, 64), (128, 128), (256, 256)])
+
+
 if __name__ == "__main__":
     icon = draw()
     write_icns(ROOT / "macos" / "BBG.icns", icon)
+    write_ico(ROOT / "windows" / "BBG.ico", icon)
     (ROOT / "src" / "bbg" / "gui" / "resources" / "bbg.png").write_bytes(
         png_bytes(cv2.resize(icon, (512, 512), interpolation=cv2.INTER_AREA)))
-    print("wrote macos/BBG.icns and src/bbg/gui/resources/bbg.png")
+    print("wrote macos/BBG.icns, windows/BBG.ico and src/bbg/gui/resources/bbg.png")

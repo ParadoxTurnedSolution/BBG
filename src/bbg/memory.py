@@ -1,8 +1,11 @@
 """Memory budget: what the app costs, as macOS counts it.
 
-`process_footprint()` is the figure Activity Monitor shows as "Memory": on
-macOS it is the kernel's physical footprint, which includes the Metal buffers
-MLX allocates in unified memory. Elsewhere it falls back to resident set size.
+`process_footprint()` is the figure the system monitor shows. On macOS it is
+the kernel's physical footprint (Activity Monitor's "Memory"), which includes
+the Metal buffers MLX allocates in unified memory. On Windows it is the
+private bytes Task Manager shows as "Memory"; GPU memory on a graphics card
+is separate (`memory_stats()` of the PyTorch backend reports it). Elsewhere
+it is resident set size.
 """
 
 from __future__ import annotations
@@ -50,7 +53,8 @@ def process_footprint(pid: int | None = None) -> int:
                 return int(info.ri_phys_footprint)
         except Exception:
             pass
-    return int(psutil.Process(pid).memory_info().rss)
+    info = psutil.Process(pid).memory_info()
+    return int(getattr(info, "private", 0) or info.rss)  # `private` exists on Windows
 
 
 def swap_used() -> int:

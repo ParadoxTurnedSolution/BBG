@@ -7,7 +7,6 @@ written to a temporary name and renamed, so a reader never sees half a mask.
 
 from __future__ import annotations
 
-import os
 import shutil
 import threading
 from collections import OrderedDict
@@ -15,6 +14,8 @@ from pathlib import Path
 
 import cv2
 import numpy as np
+
+from ..fileio import imread, imwrite, replace
 
 
 class MaskCache:
@@ -52,8 +53,8 @@ class MaskCache:
         path = self._path(obj, frame)
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp.png")
-        cv2.imwrite(str(tmp), prob, [cv2.IMWRITE_PNG_COMPRESSION, 1])
-        os.replace(tmp, path)
+        imwrite(tmp, prob, [cv2.IMWRITE_PNG_COMPRESSION, 1])
+        replace(tmp, path)
         with self._lock:
             scores, areas = self._arrays(obj)
             scores[frame] = score
@@ -74,7 +75,9 @@ class MaskCache:
         path = self._path(obj, frame)
         if not path.exists():
             return None
-        mask = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+        mask = imread(path, cv2.IMREAD_GRAYSCALE)
+        if mask is None:
+            return None
         with self._lock:
             self._lru[(obj, frame)] = mask
             while len(self._lru) > self._lru_cap:
@@ -125,7 +128,7 @@ class MaskCache:
                 path = self.root / "tracks" / f"{obj}.npz"
                 tmp = path.with_suffix(".tmp.npz")
                 np.savez(tmp, scores=self._scores[obj], areas=self._areas[obj])
-                os.replace(tmp, path)
+                replace(tmp, path)
             self._dirty.clear()
 
 

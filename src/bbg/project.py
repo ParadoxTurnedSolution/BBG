@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import shutil
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -25,6 +24,7 @@ import cv2
 import numpy as np
 
 from .composite import BackgroundSettings
+from .fileio import imread, imwrite, replace
 from .masks.cache import MaskCache
 from .masks.refine import EdgeSettings
 from .video.reader import VideoInfo, VideoReader, work_size
@@ -146,7 +146,7 @@ class Project:
             path = self.root / "cache" / "tracks" / f"{obj}.owner.npy"
             tmp = path.with_name(path.stem + ".tmp.npy")
             np.save(tmp, arr)
-            os.replace(tmp, path)
+            replace(tmp, path)
         data = {
             "format_version": FORMAT_VERSION,
             "video_path": self.video_path,
@@ -163,7 +163,7 @@ class Project:
         }
         tmp = self.root / "project.json.tmp"
         tmp.write_text(json.dumps(data, indent=1))
-        os.replace(tmp, self.root / "project.json")
+        replace(tmp, self.root / "project.json")
 
     # -- objects ----------------------------------------------------------
 
@@ -234,7 +234,7 @@ class Project:
         w, h = self.work_size
         if mask.shape != (h, w):
             mask = cv2.resize(mask, (w, h), interpolation=cv2.INTER_LINEAR)
-        cv2.imwrite(str(self.root / "anchors" / f"{frame:06d}_{oid}.png"), mask)
+        imwrite(self.root / "anchors" / f"{frame:06d}_{oid}.png", mask)
         self.anchors.setdefault(frame, {})[oid] = mask_version(mask)
         # The keyframe itself is shown at once, before any tracking.
         self.cache.put(oid, frame, mask, 1.0 if mask.max() > 127 else 0.0)
@@ -248,7 +248,7 @@ class Project:
             self.anchors.pop(frame, None)
 
     def anchor_mask(self, frame: int, oid: int) -> np.ndarray:
-        m = cv2.imread(str(self.root / "anchors" / f"{frame:06d}_{oid}.png"), cv2.IMREAD_GRAYSCALE)
+        m = imread(self.root / "anchors" / f"{frame:06d}_{oid}.png", cv2.IMREAD_GRAYSCALE)
         if m is None:
             raise KeyError((frame, oid))
         return m

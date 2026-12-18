@@ -4,7 +4,7 @@
     bbg-cli track clip.mov --project clip.bbg --phrase dog --click 640,360@0
     bbg-cli export clip.bbg out.mov --format prores4444
     bbg-cli demo /tmp/bbg-demo            # synthetic clip, no model needed
-    bbg-cli download-model                # SAM 3.1 weights (SAM License)
+    bbg-cli download-model                # the SAM weights (SAM License)
 
 Click and box coordinates are in source pixels, optionally `@frame`.
 """
@@ -59,8 +59,10 @@ def _make_backend(name: str, a):
     from .backends import create_backend
 
     kwargs = {}
-    if name == "sam3":
-        kwargs = {"memory_limit_gb": a.memory_limit_gb, "model_id": a.model}
+    if name.startswith("sam3"):
+        kwargs = {"memory_limit_gb": a.memory_limit_gb}
+        if a.model:
+            kwargs["model_id"] = a.model
     be = create_backend(name, **kwargs)
     be.load()
     return be
@@ -182,16 +184,37 @@ def cmd_demo(a) -> int:
 
 
 def cmd_download(a) -> int:
-    from .backends.sam3_mlx import MODEL_ID, SAM_LICENSE_URL, download
+    from .backends import HF_TOKENS_URL, hf_login, is_access_error, sam3_module
 
-    print(f"SAM 3.1 weights ({a.model or MODEL_ID}) are Meta's, under the SAM License:\n"
-          f"  {SAM_LICENSE_URL}\n"
-          "It permits use and redistribution, but forbids military/warfare and other\n"
-          "trade-controlled end uses, and Meta may change its terms.", file=sys.stderr)
+    m = sam3_module(a.backend)
+    model_id = a.model or m.MODEL_ID
+    if m.model_cached(model_id):
+        print(f"{m.MODEL_NAME} is already downloaded.", file=sys.stderr)
+        return 0
+    print(f"BBG uses Meta's {m.MODEL_NAME} model ({model_id}, {m.MODEL_SIZE}).\n"
+          f"It is under the SAM License: {m.SAM_LICENSE_URL}\n"
+          "It may be used freely, but not for military, warfare or other\n"
+          "trade-controlled purposes, and Meta may change its terms.", file=sys.stderr)
     if not a.yes and input("Accept and download? [y/N] ").strip().lower() != "y":
         return 1
-    print(download(a.model or MODEL_ID))
-    return 0
+    for attempt in range(3):
+        try:
+            print(m.download(model_id))
+            return 0
+        except Exception as e:
+            if not is_access_error(e) or attempt == 2:
+                raise RuntimeError(f"the download failed: {e}") from e
+        import getpass
+
+        print(f"\nMeta only lets signed-in Hugging Face users who accepted its terms download {m.MODEL_NAME}:\n"
+              "  1. Make a free account at https://huggingface.co (or sign in).\n"
+              f"  2. Open {m.MODEL_PAGE} and accept the terms (approval can take a while).\n"
+              f"  3. Make an access token (type: Read) at {HF_TOKENS_URL}\n", file=sys.stderr)
+        token = getpass.getpass("Paste the token here (it won't show) and press Return: ")
+        if not token.strip():
+            return 1
+        hf_login(token)
+    return 1
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -210,7 +233,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--click", action="append", default=[], help="X,Y[@FRAME] in source pixels")
     s.add_argument("--box", action="append", default=[], help="X1,Y1,X2,Y2[@FRAME]")
     s.add_argument("--frame", type=int, default=0, help="frame for --phrase (default 0)")
-    s.add_argument("--backend", default="sam3", choices=["sam3", "synthetic"])
+    s.add_argument("--backend", default="sam3", choices=["sam3", "sam3-mlx", "sam3-torch", "synthetic"])
     s.add_argument("--model", default=None, help="SAM 3.1 weights (Hugging Face id or path)")
     s.add_argument("--quality", default="balanced", choices=["balanced", "fast"])
     s.add_argument("--threshold", type=float, default=None, help="phrase detection threshold")
@@ -237,8 +260,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--frames", type=int, default=90)
     s.set_defaults(fn=cmd_demo)
 
-    s = sub.add_parser("download-model", help="download the SAM 3.1 weights")
+    s = sub.add_parser("download-model", help="download the SAM model (licence prompt first)")
     s.add_argument("--model", default=None)
+    s.add_argument("--backend", default="sam3", choices=["sam3", "sam3-mlx", "sam3-torch"])
     s.add_argument("--yes", action="store_true", help="accept the SAM License without asking")
     s.set_defaults(fn=cmd_download)
 

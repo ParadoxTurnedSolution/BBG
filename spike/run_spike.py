@@ -38,6 +38,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 from bbg import __version__  # noqa: E402
 from bbg.backends import create_backend  # noqa: E402
+from bbg.fileio import imread  # noqa: E402
 from bbg.memory import GB, MemoryMonitor  # noqa: E402
 from bbg.metrics import WarpError, dtssd, jf, phrase_recall_precision  # noqa: E402
 from bbg.project import Project  # noqa: E402
@@ -87,7 +88,7 @@ def _gt_frames(gt_dir: Path, name: str) -> dict[int, Path]:
 
 
 def _read_gt(path: Path, size) -> np.ndarray:
-    m = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    m = imread(path, cv2.IMREAD_GRAYSCALE)
     return cv2.resize(m, size, interpolation=cv2.INTER_NEAREST)
 
 

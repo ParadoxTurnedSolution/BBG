@@ -15,12 +15,22 @@ dependencies = [
     "av>=14",
     "Pillow>=10",
     "psutil>=5.9",
+    "pywin32>=306; sys_platform == 'win32'",  # Start menu shortcuts (bbg.windows)
 ]
 
 [project.optional-dependencies]
-# The SAM 3.1 backend. mlx-vlm's SAM 3.1 port is derived from Meta's SAM 3
-# code and its weights are under the SAM License, not Apache-2.0.
-sam3 = ["mlx>=0.32.4", "mlx-vlm==0.7.11"]
+# The SAM backend for this platform: SAM 3.1 on MLX on a Mac, SAM 3 on
+# PyTorch elsewhere. (On Windows, install.ps1 installs a GPU build of torch
+# first; PyPI's Windows torch is CPU-only.) The SAM code in mlx-vlm and
+# transformers derives from Meta's SAM 3, and the weights are under the SAM
+# License, not Apache-2.0.
+sam3 = [
+    "mlx>=0.32.4; sys_platform == 'darwin'",
+    "mlx-vlm==0.7.11; sys_platform == 'darwin'",
+    "torch>=2.7; sys_platform != 'darwin'",
+    "torchvision>=0.22; sys_platform != 'darwin'",
+    "transformers==5.27.1; sys_platform != 'darwin'",
+]
 gui = ["PySide6-Essentials>=6.6"]
 dev = ["pytest>=8"]
 

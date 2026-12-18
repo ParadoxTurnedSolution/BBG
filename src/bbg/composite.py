@@ -7,6 +7,8 @@ from dataclasses import asdict, dataclass, field
 import cv2
 import numpy as np
 
+from .fileio import imread
+
 MODES = ("transparent", "colour", "image", "blur", "video")
 
 
@@ -70,7 +72,7 @@ class BackgroundSource:
         if settings.mode == "image":
             if not settings.image_path:
                 raise ValueError("image background needs an image")
-            img = cv2.imread(settings.image_path, cv2.IMREAD_COLOR)
+            img = imread(settings.image_path, cv2.IMREAD_COLOR)
             if img is None:
                 raise ValueError(f"cannot read {settings.image_path}")
             self._image = cover(cv2.cvtColor(img, cv2.COLOR_BGR2RGB), size)

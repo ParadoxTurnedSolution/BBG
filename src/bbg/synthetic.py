@@ -15,6 +15,8 @@ import av
 import cv2
 import numpy as np
 
+from .fileio import imwrite
+
 COLOURS = {
     "ball": (220, 30, 30),
     "box": (30, 60, 220),
@@ -81,7 +83,7 @@ def make_clip(path: str | Path, n_frames: int = 90, size: tuple[int, int] = (640
     out = av.open(str(path), mode="w")
     codec = "libx264" if "libx264" in av.codecs_available else "mpeg4"
     vs = out.add_stream(codec, rate=fps, options={"crf": "12"} if codec == "libx264" else {})
-    vs.width, vs.height, vs.pix_fmt = w, h, "yuv420p"
+    vs.codec_context.width, vs.codec_context.height, vs.codec_context.pix_fmt = w, h, "yuv420p"
     as_ = None
     if audio and "aac" in av.codecs_available:
         as_ = out.add_stream("aac", rate=48000)
@@ -98,7 +100,7 @@ def make_clip(path: str | Path, n_frames: int = 90, size: tuple[int, int] = (640
                 d = gt_dir / name
                 d.mkdir(parents=True, exist_ok=True)
                 m = gt.get(name, np.zeros((h, w), np.uint8))
-                cv2.imwrite(str(d / f"{i:06d}.png"), m)
+                imwrite(d / f"{i:06d}.png", m)
     for p in vs.encode(None):
         out.mux(p)
     if as_ is not None:
