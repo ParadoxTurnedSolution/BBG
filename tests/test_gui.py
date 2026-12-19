@@ -476,3 +476,18 @@ def test_soft_edges_option(app, tmp_path, no_dialogs, monkeypatch):
         time.sleep(0.02)
     assert (win.frame, win._mask_version) in win._matte_cache
     win.close()
+
+
+def test_save_dialog_shape_size_and_gif(app, tmp_path, project):
+    from bbg.gui.simple import SaveDialog
+
+    d = SaveDialog(None, project)
+    d.radios["share"].setChecked(True)
+    d.shape.setCurrentIndex(d.shape.findData("9:16"))
+    d.size.setCurrentIndex(d.size.findData(25))
+    assert d.options() == {"shape": "9:16", "max_mb": 25}
+    d.radios["gif"].setChecked(True)
+    assert d.format() == "gif" and d.path.text().endswith(".gif")
+    assert d.options() == {"shape": "9:16", "max_mb": None} and not d.size.isEnabled()
+    d.radios["edit"].setChecked(True)
+    assert d.options() == {"shape": None, "max_mb": None} and not d.shape.isEnabled()

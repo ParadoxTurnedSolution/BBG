@@ -147,7 +147,7 @@ def cmd_export(a) -> int:
     def show(done, total):
         print(f"\rexporting {done}/{total}", end="", file=sys.stderr)
 
-    rep = export(p, a.out, a.format, on_progress=show)
+    rep = export(p, a.out, a.format, on_progress=show, shape=a.shape, max_mb=a.max_mb)
     print(file=sys.stderr)
     for w in rep.warnings:
         print(f"warning: {w}", file=sys.stderr)
@@ -286,9 +286,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("project")
     s.add_argument("out")
     s.add_argument("--format", default="prores4444",
-                   choices=["prores4444", "hevc_alpha", "png", "matte", "h264", "hevc", "webm"])
+                   choices=["prores4444", "hevc_alpha", "png", "matte", "h264", "hevc", "webm", "gif"])
     s.add_argument("--background", type=_background,
                    help="transparent | colour:#RRGGBB | image:PATH | video:PATH | blur[:SIGMA]")
+    s.add_argument("--shape", choices=["9:16", "1:1", "4:5"],
+                   help="crop to this shape, following the kept objects (phones, social media)")
+    s.add_argument("--max-mb", type=float, help="keep the file under this many megabytes (H.264, HEVC, WebM)")
     s.add_argument("--keep", nargs="*", help="labels or ids to keep (default: as saved)")
     s.add_argument("--grow", type=float)
     s.add_argument("--feather", type=float)

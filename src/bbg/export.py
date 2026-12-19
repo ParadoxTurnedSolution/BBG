@@ -71,6 +71,8 @@ def check_format(project: Project, fmt: str) -> None:
         if fmt == "jpg" and project.background.mode == "transparent":
             raise ValueError("JPEG has no transparency: choose a background, or save a PNG")
         return
+    if fmt == "gif":  # GIF keeps see-through parts see-through (fully or not at all)
+        return
     spec = FORMATS[fmt]
     if fmt not in ("matte",) and not spec.alpha and project.background.mode == "transparent":
         raise ValueError(f"{spec.title} has no alpha channel: choose a background "
@@ -104,15 +106,32 @@ def _apply_soft(matter, frame, alpha):
 def export(project: Project, out_path: str, fmt: str,
            on_progress: Callable[[int, int], None] | None = None,
            cancel: threading.Event | None = None,
-           start: int = 0, end: int | None = None, matter=None) -> ExportReport:
+           start: int = 0, end: int | None = None, matter=None, shape: str | None = None,
+           max_mb: float | None = None) -> ExportReport:
+    """`shape` ("9:16", "1:1", "4:5"): a crop that follows the kept objects
+    (bbg.reframe); `max_mb`: keep the file under this many megabytes."""
     check_format(project, fmt)
     if project.is_photo:
         return _export_photo(project, out_path, fmt, matter)
-    spec = FORMATS[fmt]
     info = project.info
     if start == 0 and end is None:
         start, end = project.frame_range()
     end = info.n_frames - 1 if end is None else end
+    if fmt == "gif":
+        return _export_gif(project, out_path, start, end, on_progress, cancel, matter, shape)
+    spec = FORMATS[fmt]
+    crop, out_info = None, info
+    if shape:
+        from .reframe import crop_path, crop_size
+
+        cw, ch = crop_size(info.width, info.height, shape)
+        crop = (crop_path(project, start, end, shape), cw, ch)
+        out_info = replace(info, width=cw, height=ch)
+    bitrate = None
+    if max_mb:
+        from .reframe import bitrate_for
+
+        bitrate = bitrate_for(max_mb, (end - start + 1) / max(1e-6, info.fps), info.has_audio)
     deep = info.bit_depth > 8 and fmt in ("prores4444", "matte", "png")
     pix = "rgb48le" if deep else "rgb24"
     kept = [o.id for o in project.objects.values() if o.keep]
@@ -131,7 +150,8 @@ def export(project: Project, out_path: str, fmt: str,
     audio_end = None
     if end < info.n_frames - 1:  # up to where the next frame would have started
         audio_end = float(reader.pts(end + 1) * tb)
-    writer = VideoWriter(out_path, fmt, info, audio_start=float(base * tb), audio_end=audio_end)
+    writer = VideoWriter(out_path, fmt, out_info, audio_start=float(base * tb), audio_end=audio_end,
+                         bitrate=bitrate)
     rep.audio_error = getattr(writer, "audio_error", None)
     try:
         total = end - start + 1
@@ -159,6 +179,9 @@ def export(project: Project, out_path: str, fmt: str,
                 if spec.alpha and img.shape[2] == 3:
                     full = np.iinfo(img.dtype).max
                     img = np.dstack([img, np.full(img.shape[:2], full, img.dtype)])
+            if crop is not None:
+                (x, y), cw, ch = crop[0][idx - start], crop[1], crop[2]
+                img = np.ascontiguousarray(img[y:y + ch, x:x + cw])
             writer.write(img, reader.pts(idx) - base)
             rep.frames += 1
             if on_progress:
@@ -207,5 +230,86 @@ def _export_photo(project: Project, out_path: str, fmt: str, matter=None) -> Exp
     params = [cv2.IMWRITE_JPEG_QUALITY, 95] if fmt == "jpg" else [cv2.IMWRITE_PNG_COMPRESSION, 3]
     imwrite(out_path, out, params)
     rep.frames = 1
+    rep.seconds = time.perf_counter() - t0
+    return rep
+
+
+GIF_FPS = 15
+GIF_WIDTH = 480
+
+
+def _export_gif(project: Project, out_path: str, start: int, end: int, on_progress, cancel, matter,
+                shape: str | None) -> ExportReport:
+    """A looping GIF: at most 15 frames a second and 480 pixels wide (GIFs are
+    big); see-through where the background is, otherwise on the background."""
+    import cv2
+    from PIL import Image
+
+    t0 = time.perf_counter()
+    rep = ExportReport(path=str(out_path), format="gif")
+    info = project.info
+    kept = [o.id for o in project.objects.values() if o.keep]
+    if not kept:
+        rep.warnings.append("no objects are kept: the result is empty")
+    matter = _soft_edges(project, matter, rep)
+    step = max(1, int(round(info.fps / GIF_FPS)))
+    wanted = set(range(start, end + 1, step))
+    crop = None
+    w, h = info.width, info.height
+    if shape:
+        from .reframe import crop_path, crop_size
+
+        w, h = crop_size(info.width, info.height, shape)
+        crop = crop_path(project, start, end, shape)
+    scale = min(1.0, GIF_WIDTH / w)
+    size = (max(2, int(w * scale)), max(2, int(h * scale)))
+    see_through = project.background.mode == "transparent"
+    bg = BackgroundSource(project.background, info.size)
+    edges = replace(project.edges, temporal=0.0)
+    cancel = cancel or threading.Event()
+    frames = []
+    reader = project.reader()
+    try:
+        for idx, frame in reader.iter_frames(start, end):
+            if cancel.is_set():
+                rep.cancelled = True
+                break
+            if idx not in wanted:
+                continue
+            alpha = refine_alpha(union([project.cache.get(o, idx) for o in kept], project.work_size), frame, edges)
+            if matter is not None:
+                frame, alpha = _apply_soft(matter, frame, alpha)
+            background = None if see_through else bg.frame(idx, frame)
+            img = frame if see_through else compose(frame, alpha, background)
+            if crop is not None:
+                x, y = crop[idx - start]
+                img, alpha = img[y:y + h, x:x + w], alpha[y:y + h, x:x + w]
+            img = cv2.resize(np.ascontiguousarray(img), size, interpolation=cv2.INTER_AREA)
+            q = Image.fromarray(img).quantize(colors=255 if see_through else 256, method=Image.Quantize.MEDIANCUT,
+                                               dither=Image.Dither.FLOYDSTEINBERG)
+            if see_through:
+                a = cv2.resize(alpha, size, interpolation=cv2.INTER_AREA)
+                idxs = np.array(q)
+                idxs[a < 0.5] = 255
+                pal = (q.getpalette() or [])[:765]
+                q = Image.fromarray(idxs, "P")
+                q.putpalette(pal + [0] * (768 - len(pal)))
+            frames.append(q)
+            rep.frames += 1
+            if on_progress:
+                on_progress(idx - start + 1, end - start + 1)
+    finally:
+        reader.close()
+        bg.close()
+    if frames and not rep.cancelled:
+        # GIF delays are whole hundredths of a second: spread the rounding so
+        # the GIF lasts as long as the clip (70, 70, 60... ms for 15 fps).
+        ticks = [round(k * 100 * step / info.fps) for k in range(len(frames) + 1)]
+        durations = [10 * max(2, b - a) for a, b in zip(ticks, ticks[1:])]
+        extra = {"transparency": 255, "disposal": 2} if see_through else {}
+        frames[0].save(out_path, save_all=True, append_images=frames[1:], loop=0, optimize=False,
+                       duration=durations, **extra)
+    if (end - start + 1) / info.fps > 20:
+        rep.warnings.append("a GIF this long is a big file: an MP4 is usually better")
     rep.seconds = time.perf_counter() - t0
     return rep

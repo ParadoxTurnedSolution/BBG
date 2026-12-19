@@ -1267,7 +1267,7 @@ class MainWindow(QMainWindow):
             return
         self._bg_source = None
         self._sync_settings_widgets()
-        self._finish(*d.result_args())
+        self._finish(*d.result_args(), **(d.options() if hasattr(d, "options") else {}))
 
     def export(self):
         """Every format (File → Save in another format…)."""
@@ -1290,7 +1290,7 @@ class MainWindow(QMainWindow):
             return False
         return True
 
-    def _finish(self, path: str, fmt: str):
+    def _finish(self, path: str, fmt: str, shape: str | None = None, max_mb: float | None = None):
         from ..tracking import plan
 
         self._finish_name = Path(path).name
@@ -1306,7 +1306,7 @@ class MainWindow(QMainWindow):
         d.canceled.connect(self.cancel_job)
         d.show()
         self._progress_dialog = d
-        self._req("finish", path, fmt)
+        self._req("finish", path, fmt, shape, max_mb)
 
     def _close_progress(self):
         if self._progress_dialog is not None:

@@ -81,8 +81,14 @@ def _pick_codec(spec: FormatSpec) -> str:
     raise RuntimeError(f"{spec.title}: none of {spec.codecs} is in this FFmpeg build")
 
 
-def _encoder_options(codec: str, spec: FormatSpec) -> dict:
+def _encoder_options(codec: str, spec: FormatSpec, bitrate: int | None = None) -> dict:
     opts = dict(spec.options)
+    if bitrate and codec in ("libx264", "libx265", "libvpx-vp9"):
+        # A size target: aim for the bitrate rather than a constant quality.
+        opts.pop("crf", None)
+        opts.update({"maxrate": str(int(bitrate * 1.3)), "bufsize": str(int(bitrate * 2))})
+        if codec == "libvpx-vp9":
+            opts.pop("b", None)
     if codec.endswith("_videotoolbox"):
         # VideoToolbox takes neither crf nor preset; quality is set by bitrate.
         opts.pop("crf", None)
@@ -199,7 +205,7 @@ class VideoWriter:
         self._tb = tb
         rate = Fraction(info.fps).limit_denominator(100000)
         stream = self._container.add_stream(codec, rate=rate,
-                                            options=_encoder_options(codec, self.spec))
+                                            options=_encoder_options(codec, self.spec, bitrate))
         cc = stream.codec_context
         cc.width, cc.height = info.width, info.height
         cc.pix_fmt = self.spec.pix_fmt
@@ -213,6 +219,8 @@ class VideoWriter:
             cc.codec_tag = self.spec.options["tag"]
         if codec.endswith("_videotoolbox"):
             cc.bit_rate = bitrate or _default_bitrate(info)
+        elif bitrate:
+            cc.bit_rate = bitrate
         _copy_colour(stream, info)
         self._stream = stream
         if audio and info.has_audio:

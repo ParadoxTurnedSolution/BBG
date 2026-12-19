@@ -214,14 +214,14 @@ class Engine(QObject):
         self.cancel.clear()
         return self._export(path, fmt)
 
-    def op_finish(self, path: str, fmt: str) -> FinishReport:
+    def op_finish(self, path: str, fmt: str, shape: str | None = None, max_mb: float | None = None) -> FinishReport:
         """Remove background in one go: track whatever isn't yet, then export."""
         self.cancel.clear()
         tracked = self._track() if plan(self.project) else None
         if self.cancel.is_set():
             return FinishReport(tracked, None)
         self.project.save()
-        return FinishReport(tracked, self._export(path, fmt))
+        return FinishReport(tracked, self._export(path, fmt, shape, max_mb))
 
     def op_batch(self, name: str, videos, phrases, fmt: str, background, out_dir, download: bool):
         """A folder of videos (bbg.batch), with the model this window uses."""
@@ -252,7 +252,7 @@ class Engine(QObject):
                           on_frame=self.frame_written.emit)
         return tracker.run()
 
-    def _export(self, path: str, fmt: str):
+    def _export(self, path: str, fmt: str, shape: str | None = None, max_mb: float | None = None):
         t0 = time.perf_counter()
 
         def prog(done, total):
@@ -260,4 +260,5 @@ class Engine(QObject):
             self.progress.emit("export", done, total, done / dt if dt > 0 else 0.0)
 
         matter = self._matter() if self.project.edges.hair else None
-        return export(self.project, path, fmt, on_progress=prog, cancel=self.cancel, matter=matter)
+        return export(self.project, path, fmt, on_progress=prog, cancel=self.cancel, matter=matter,
+                      shape=shape, max_mb=max_mb)

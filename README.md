@@ -243,6 +243,13 @@ Three steps. The blue bar above the picture always says what to do next.
    | **To watch or share** | An MP4 that plays everywhere. MP4 can't be see-through, so the background is replaced: by the original background, blurred (the default), or a colour, a picture or another video |
    | **To edit in a video editor** | A see-through ProRes 4444 `.mov`, for Final Cut Pro, Premiere Pro, DaVinci Resolve and the like. The files are large |
    | **For a web page** | A see-through WebM |
+   | **As a GIF** | A short looping animation (no sound, 480 pixels wide at most), see-through where the background was |
+
+   For sharing and GIFs you can also choose a **Shape**: **Vertical 9:16**
+   (TikTok, Reels, Shorts), **Square** or **Portrait 4:5** (Instagram). BBG
+   crops to it and moves the crop smoothly to keep what you kept in view.
+   For sharing, **Size** keeps the file under 100, 25 (WhatsApp, email) or
+   10 MB.
 
    The window says how long it will take (once BBG has measured this
    computer's speed on a first job). Click **Remove background**. BBG follows
@@ -488,6 +495,7 @@ the synthetic test backend, not SAM.
 | `install.sh`, `BBG.app` (macOS) | done | shellcheck; bundle and launcher tests with a stubbed `osascript`; install flows run on Linux; the Python download-and-install step run against stubs (good download, wrongly signed download, cancelled password). **Not yet run on a Mac**: whether the menu bar and Dock say "BBG" (rather than "Python"), installing python.org's Python, and opening a video dropped on the Dock icon are untested |
 | SAM 3 download on Windows (ModelScope, resumable, SHA-256 checked, Hugging Face fallback) | done | `tests/test_download.py` against a local web server: a dropped connection resumes, a corrupted file is refused, a missing file isn't retried, the Hugging Face fallback. the real download from ModelScope (all 3.4 GB, every checksum good, 130 s) |
 | Soft edges (`bbg/matting.py`: ViTMatte small, plus blur-fusion foreground colours) | done | `tests/test_matting.py` (the trimap, the colours, and the model plumbing with a tiny random ViTMatte); by hand with the real model on the real clip: no halo, 0.7 s per 960×540 frame on a 4-core CPU |
+| Social media: reframing, size limits, GIF (`bbg/reframe.py`) | done | `tests/test_social.py` (crop sizes, the crop following the moving ball smoothly, a 9:16 MP4 under a size, see-through and square GIFs with exact timing); by hand on the real clip: the vertical crop keeps both children in view, 1.73 MB against a 2 MB limit |
 | Choosing the PyTorch build for the graphics (`windows/gpu.ps1`, `windows/torch_check.py`) | done | `tests/test_gpu.ps1` under Windows PowerShell 5.1 in the Windows CI job: which build for which card and driver (RTX 40 and 50, GTX 10, Titan V, old drivers, cards too old), the driver query compiling, the nvidia-smi fallback with a fake nvidia-smi; `tests/test_torch_device.py`: a card that can't compute is passed over. **Asking a real NVIDIA driver (nvcuda.dll) is untested: no GPU on that machine** |
 | `BBG-Setup.exe` (Inno Setup, `windows/BBG-Setup.iss`) | done | built by the Windows CI job from BBG's tracked files, run silently there (install, check, uninstall), and published from main as the `setup-latest` release. Signed only if a `WINDOWS_CERT_PFX` secret is set; **the wizard itself has only been run silently** |
 | `install.ps1`, shortcuts, Settings > Apps entry, right-click entry, `uninstall.ps1` (Windows) | done | the Windows CI job runs the README's install line on a GitHub Windows machine (CPU PyTorch, no model), checks the shortcuts, Apps entry and right-click entry, starts BBG with `pythonw` and a project and reads its log, updates with the same line, and uninstalls. **No GPU, and no real model, on that machine** |
@@ -538,6 +546,8 @@ bbg-cli track clip.mov --phrase person --click 812,430@120 --report track.json
 bbg-cli export clip.bbg out.mov --format prores4444
 bbg-cli export clip.bbg out.mp4 --format h264 --background blur
 bbg-cli export clip.bbg out.mp4 --format hevc --background image:beach.jpg --keep "person 1"
+bbg-cli export clip.bbg reel.mp4 --format h264 --background blur --shape 9:16 --max-mb 25
+bbg-cli export clip.bbg loop.gif --format gif --shape 1:1
 ```
 
 Formats: `prores4444`, `hevc_alpha` (macOS), `webm`, `png` (with alpha);

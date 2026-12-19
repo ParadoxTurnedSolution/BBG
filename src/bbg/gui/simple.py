@@ -199,7 +199,16 @@ PURPOSES = [
      "and the like (ProRes 4444 .mov; the files are large).", ("prores4444",)),
     ("web", "For a web page",
      "A see-through WebM video, for web pages and browsers.", ("webm",)),
+    ("gif", "As a GIF",
+     "A short looping animation for chats and websites: no sound, small and lower quality, "
+     "best under 10 seconds. See-through where the background was.", ("gif",)),
 ]
+SIZES = [(None, "Best quality"), (100, "Under 100 MB"), (25, "Under 25 MB (WhatsApp, email)"),
+         (10, "Under 10 MB")]
+
+
+def format_ext(fmt: str) -> str:
+    return ".gif" if fmt == "gif" else FORMATS[fmt].ext
 SHARE_BACKGROUNDS = [("blur", "The original background, blurred"),
                      ("colour", "A colour…"),
                      ("image", "A picture…"),
@@ -218,7 +227,7 @@ class SaveDialog(QDialog):
         self.bg = replace(project.background)
         if self.bg.mode not in dict(SHARE_BACKGROUNDS):
             self.bg.mode = "blur"
-        have = {f.key for f in available_formats()}
+        have = {f.key for f in available_formats()} | {"gif"}
         self.purposes = []
         for key, title, text, fmts in PURPOSES:
             fmt = next((f for f in fmts if f in have), None)
@@ -259,6 +268,27 @@ class SaveDialog(QDialog):
                 row.addWidget(self.bg_label, 1)
                 lay.addLayout(row)
             lay.addSpacing(6)
+
+        # Shape and size, for sharing (and the shape for GIFs).
+        from ..reframe import SHAPES
+
+        row = QHBoxLayout()
+        self.shape_label = QLabel("Shape")
+        row.addWidget(self.shape_label)
+        self.shape = QComboBox()
+        self.shape.addItem("Same as the video", None)
+        for key, (_w, _h, name) in SHAPES.items():
+            self.shape.addItem(name, key)
+        self.shape.setToolTip("A crop that follows what you kept, for phones and social media")
+        row.addWidget(self.shape, 1)
+        self.size_label = QLabel("Size")
+        row.addWidget(self.size_label)
+        self.size = QComboBox()
+        for mb, name in SIZES:
+            self.size.addItem(name, mb)
+        row.addWidget(self.size, 1)
+        lay.addLayout(row)
+        self.shape.setCurrentIndex(max(0, self.shape.findData(settings().value("save_shape", None))))
         key = remembered if remembered in self.radios else self.purposes[0][0]
         self.radios[key].setChecked(True)
 
@@ -309,7 +339,7 @@ class SaveDialog(QDialog):
         return self.purposes[max(0, self.group.checkedId())][3]
 
     def _update(self) -> None:
-        ext = FORMATS[self.format()].ext
+        ext = format_ext(self.format())
         cur = self.path.text().strip()
         if cur:
             p = Path(cur)
@@ -319,6 +349,11 @@ class SaveDialog(QDialog):
         share = self.purpose() == "share"
         self.bg_combo.setEnabled(share)
         self.bg_label.setEnabled(share)
+        if hasattr(self, "shape"):
+            for w in (self.shape, self.shape_label):
+                w.setEnabled(self.purpose() in ("share", "gif"))
+            for w in (self.size, self.size_label):
+                w.setEnabled(share)
         self._describe_bg()
 
     def _describe_bg(self) -> None:
@@ -358,7 +393,7 @@ class SaveDialog(QDialog):
         return True
 
     def _browse(self) -> None:
-        ext = FORMATS[self.format()].ext
+        ext = format_ext(self.format())
         p, _ = QFileDialog.getSaveFileName(self, "Save as", self.path.text(), f"*{ext}")
         if p:
             self.path.setText(str(Path(p).with_suffix(ext)))
@@ -386,9 +421,16 @@ class SaveDialog(QDialog):
         for k, v in vars(chosen).items():
             setattr(self.project.background, k, v)
         settings().setValue("save_purpose", self.purpose())
+        settings().setValue("save_shape", self.shape.currentData())
 
     def result_args(self) -> tuple[str, str]:
         return self.path.text().strip(), self.format()
+
+    def options(self) -> dict:
+        """Shape and size for saving: {"shape": "9:16" | None, "max_mb": 25 | None}."""
+        purpose = self.purpose()
+        return {"shape": self.shape.currentData() if purpose in ("share", "gif") else None,
+                "max_mb": self.size.currentData() if purpose == "share" else None}
 
 
 def quick_frames(path: str | Path) -> int:
