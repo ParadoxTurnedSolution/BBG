@@ -313,3 +313,39 @@ def test_speed_descriptions():
     assert describe(None) == "" and describe(20) == "under a minute"
     assert describe(60) == "about 1 minute" and describe(600) == "about 10 minutes"
     assert describe(2 * 3600 + 15 * 60) == "about 2 hours 15 minutes" and describe(3600 * 2) == "about 2 hours"
+
+
+def test_folder_from_the_welcome_screen(app, tmp_path, no_dialogs, monkeypatch):
+    from PySide6.QtWidgets import QDialog
+
+    from bbg.gui.main_window import MainWindow
+    from bbg.gui.simple import BatchDialog
+    from bbg.synthetic import make_clip
+
+    d = tmp_path / "clips"
+    d.mkdir()
+    make_clip(d / "one.mp4", n_frames=20)
+    make_clip(d / "two.mp4", n_frames=20)
+    win = MainWindow(backend="synthetic")
+    win.show()
+    assert win.pages.currentWidget() is win.welcome and win.welcome.folder_button.isVisibleTo(win)
+
+    def exec_(dialog):
+        dialog.folder.setText(str(d))
+        assert dialog.count.text() == "2 videos found" and not dialog.ok.isEnabled()
+        dialog.keep.setText("ball, box")
+        assert dialog.ok.isEnabled() and "2 videos, 40 frames in all" in dialog.note.text()
+        return QDialog.Accepted
+
+    monkeypatch.setattr(BatchDialog, "exec", exec_)
+    shown = []
+    monkeypatch.setattr(MainWindow, "_show_batch_done", lambda self, items: shown.append(items))
+    win.welcome.folder_button.click()
+    assert win.busy == "batch" and win._progress_dialog is not None
+    _wait(app, win, timeout=120)
+    [items] = shown
+    assert [it.status for it in items] == ["done", "done"]
+    assert sorted(p.name for p in d.glob("*(no background)*")) == ["one (no background).mp4",
+                                                                   "two (no background).mp4"]
+    assert win.project is None and win._progress_dialog is None
+    win.close()

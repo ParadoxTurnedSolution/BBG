@@ -52,3 +52,16 @@ def imread(path: str | os.PathLike, flags: int = cv2.IMREAD_COLOR, attempts: int
             return None
         return cv2.imdecode(data, flags)
     return None
+
+
+def unique_path(path: str | os.PathLike) -> Path:
+    """`path`, or `name 2.ext`, `name 3.ext`… if it is taken."""
+    path = Path(path)
+    if not path.exists():
+        return path
+    n = 2
+    while True:
+        cand = path.with_name(f"{path.stem} {n}{path.suffix}")
+        if not cand.exists():
+            return cand
+        n += 1

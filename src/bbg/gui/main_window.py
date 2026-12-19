@@ -167,6 +167,7 @@ class MainWindow(QMainWindow):
         self.engine.progress.connect(self._on_progress)
         self.engine.frame_written.connect(self._on_frame_written)
         self.engine.needs_login.connect(self._on_needs_login)
+        self.engine.batch_progress.connect(self._on_batch_progress)
         self.thread.start()
 
         self._build()
@@ -200,6 +201,7 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         self.a_remove = action("Remove background…", self.remove_background, "Ctrl+E", file_menu)
         self.a_export = action("Save in another format…", self.export, "Ctrl+Shift+E", file_menu)
+        self.a_batch = action("Remove background from a folder…", self.batch_folder, None, file_menu)
         file_menu.addSeparator()
         quit_action = action("Quit", self.close, "Ctrl+Q", file_menu)
         quit_action.setMenuRole(QAction.QuitRole)
@@ -224,6 +226,7 @@ class MainWindow(QMainWindow):
         self.welcome = WelcomePage()
         self.welcome.open_clicked.connect(self.choose_video)
         self.welcome.continue_clicked.connect(self.open_path)
+        self.welcome.folder_clicked.connect(self.batch_folder)
         self.pages.addWidget(self.welcome)
 
         editor = QWidget()
@@ -572,6 +575,20 @@ class MainWindow(QMainWindow):
             # After the drop finishes: a dialog inside a drop handler can hang the drag.
             QTimer.singleShot(0, lambda: self.open_path(path))
 
+    def _accept_model_licence(self, m) -> bool:
+        """Before the model's first download: Meta's terms, accepted or not."""
+        box = QMessageBox(self)
+        box.setWindowTitle(f"Download {m.MODEL_NAME}")
+        box.setTextFormat(Qt.RichText)
+        box.setText(
+            f"BBG uses Meta's <b>{m.MODEL_NAME}</b> model ({m.MODEL_SIZE}), downloaded once.<br><br>"
+            f"Its weights are under the <a href='{m.SAM_LICENSE_URL}'>SAM License</a>, not BBG's "
+            "Apache-2.0 licence. It allows use and redistribution, but forbids military, "
+            "warfare and other trade-controlled uses, and Meta may change its terms.<br><br>"
+            "Accept the SAM License and download?")
+        box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
+        return box.exec() == QMessageBox.Yes
+
     def _ensure_model(self):
         name = self.project.backend
         if name.startswith("sam3"):
@@ -579,17 +596,7 @@ class MainWindow(QMainWindow):
 
             m = sam3_module(name)
             if not m.model_cached(m.MODEL_ID):
-                box = QMessageBox(self)
-                box.setWindowTitle(f"Download {m.MODEL_NAME}")
-                box.setTextFormat(Qt.RichText)
-                box.setText(
-                    f"BBG uses Meta's <b>{m.MODEL_NAME}</b> model ({m.MODEL_SIZE}), downloaded once.<br><br>"
-                    f"Its weights are under the <a href='{m.SAM_LICENSE_URL}'>SAM License</a>, not BBG's "
-                    "Apache-2.0 licence. It allows use and redistribution, but forbids military, "
-                    "warfare and other trade-controlled uses, and Meta may change its terms.<br><br>"
-                    "Accept the SAM License and download?")
-                box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
-                if box.exec() != QMessageBox.Yes:
+                if not self._accept_model_licence(m):
                     self.statusBar().showMessage("No model: selection and tracking are unavailable")
                     self._update_guide()
                     return
@@ -1068,8 +1075,89 @@ class MainWindow(QMainWindow):
         elif play is not None and box.clickedButton() is play:
             open_file(report.path)
 
+    # -- a folder of videos ------------------------------------------------------------
+
+    def _backend_name(self) -> str:
+        return self.backend_override or (self.project.backend if self.project else "sam3")
+
+    def _batch_estimate(self, videos, phrases) -> str:
+        from .simple import quick_frames
+        from .speed import SAVE_DEFAULT, _get, describe, track_key
+
+        frames = sum(quick_frames(v) for v in videos)
+        per = _get(track_key(self._backend_name(), self._device() if self.project else "cpu"))
+        if self.engine.backend is not None:
+            per = _get(track_key(self._backend_name(), str(getattr(self.engine.backend, "device", "cpu")))) or per
+        head = f"{len(videos)} videos, {frames:,} frames in all."
+        if per is None:
+            return head + " The time left shows once BBG has measured this computer's speed."
+        seconds = frames * (len(phrases) * per + 2 * (_get("speed/save") or SAVE_DEFAULT))
+        return head + f" This will take {describe(seconds)}."
+
+    def batch_folder(self):
+        if self.busy is not None:
+            QMessageBox.information(self, "BBG", "BBG is busy. Wait for it to finish, or press Cancel.")
+            return
+        from .simple import BatchDialog
+
+        d = BatchDialog(self, last_folder(), estimator=self._batch_estimate)
+        if d.exec() != QDialog.Accepted:
+            return
+        videos, phrases, fmt, background, out_dir = d.result_args()
+        name = self._backend_name()
+        download = False
+        if name.startswith("sam3"):
+            from ..backends import sam3_module
+
+            m = sam3_module(name)
+            if not m.model_cached(m.MODEL_ID):
+                if not self._accept_model_licence(m):
+                    return
+                download = True
+        self._batch_out = out_dir or str(Path(videos[0]).parent)
+        self._start_busy("batch", f"Removing the background from {len(videos)} videos…", progress=True)
+        pd = QProgressDialog("Getting started…", "Cancel", 0, 0, self)
+        pd.setWindowTitle("Removing the background")
+        pd.setWindowModality(Qt.WindowModal)
+        pd.setMinimumDuration(0)
+        pd.setAutoClose(False)
+        pd.setAutoReset(False)
+        pd.setMinimumWidth(460)
+        pd.canceled.connect(self.cancel_job)
+        pd.show()
+        self._progress_dialog = pd
+        self.request.emit("batch", (name, [str(v) for v in videos], phrases, fmt, background, out_dir, download))
+
+    def _on_batch_progress(self, i: int, n: int, name: str, stage: str, done: int, total: int):
+        d = self._progress_dialog
+        if d is None:
+            return
+        words = {"finding": "looking for what to keep", "tracking": "following it through the video",
+                 "saving": "saving"}.get(stage, stage)
+        head = f"Video {i + 1} of {n}: {name}" if name else "Getting ready"
+        d.setLabelText(f"{head}\n{words}…" + (f" {done} of {total}" if total else ""))
+        d.setRange(0, max(1, total))
+        d.setValue(min(done, max(1, total)))
+
+    def _show_batch_done(self, items):
+        done = [it for it in items if it.status == "done"]
+        other = [it for it in items if it.status != "done"]
+        text = f"Done: {len(done)} of {len(items)} videos."
+        if other:
+            text += "\n\n" + "\n".join(f"{Path(it.video).name}: {it.status}"
+                                        + (f" ({it.message})" if it.message else "") for it in other[:12])
+        box = QMessageBox(self)
+        box.setWindowTitle("Done")
+        box.setIcon(QMessageBox.Information if done else QMessageBox.Warning)
+        box.setText(text)
+        show = box.addButton(REVEAL, QMessageBox.ActionRole) if done else None
+        box.addButton("Close", QMessageBox.AcceptRole)
+        box.exec()
+        if show is not None and box.clickedButton() is show:
+            reveal(done[0].output)
+
     def cancel_job(self):
-        if self.busy in ("track", "export", "finish"):
+        if self.busy in ("track", "export", "finish", "batch"):
             self.engine.cancel.set()
             self.statusBar().showMessage("Cancelling…")
         elif self.new_button.isChecked() or self.similar_action.isChecked():
@@ -1100,7 +1188,8 @@ class MainWindow(QMainWindow):
             a.setEnabled(has and idle)
         self.a_open.setEnabled(idle)
         self.a_open_project.setEnabled(idle)
-        self.a_cancel.setEnabled(self.busy in ("track", "export", "finish"))
+        self.a_cancel.setEnabled(self.busy in ("track", "export", "finish", "batch"))
+        self.a_batch.setEnabled(idle)
         for w in (self.find_button, self.find_edit, self.delete_button, self.more_objects,
                   self.remove_button):
             w.setEnabled(has and idle)
@@ -1175,6 +1264,12 @@ class MainWindow(QMainWindow):
             if r.cancelled:
                 text = "Export cancelled.\n\n" + text
             QMessageBox.information(self, "Export", text)
+        elif op == "batch":
+            self._maybe_notify("BBG has finished the folder",
+                               f"{sum(it.status == 'done' for it in result)} of {len(result)} videos done")
+            self._show_batch_done(result)
+            if self.project is None:
+                return
         elif op == "finish":
             if result.export is None or result.export.cancelled:
                 self.statusBar().showMessage(
@@ -1195,6 +1290,7 @@ class MainWindow(QMainWindow):
     def _on_failed(self, op: str, message: str):
         self._end_busy()
         what = {"finish": "Removing the background", "export": "Saving", "track": "Tracking",
+                "batch": "Removing the background from the folder",
                 "download": "Downloading the model", "load": "Loading the model",
                 "login": "Signing in"}.get(op, op.capitalize())
         QMessageBox.warning(self, "BBG", f"{what} didn't work:\n{message}")

@@ -40,6 +40,7 @@ class Engine(QObject):
     failed = Signal(str, str)  # op, message
     needs_login = Signal(str)  # the model download needs a Hugging Face sign-in; model name
     frame_written = Signal(int)
+    batch_progress = Signal(int, int, str, str, int, int)  # index, count, video, stage, done, total
 
     def __init__(self):
         super().__init__()
@@ -188,6 +189,22 @@ class Engine(QObject):
             return FinishReport(tracked, None)
         self.project.save()
         return FinishReport(tracked, self._export(path, fmt))
+
+    def op_batch(self, name: str, videos, phrases, fmt: str, background, out_dir, download: bool):
+        """A folder of videos (bbg.batch), with the model this window uses."""
+        from ..batch import run_batch
+
+        self.cancel.clear()
+        if download:
+            from ..backends import sam3_module
+
+            m = sam3_module(name)
+            n = len(videos)
+            m.download(m.MODEL_ID, progress=lambda d, t: self.batch_progress.emit(
+                0, n, "", "downloading the model", d >> 20, max(1, t >> 20)))
+        self.op_load(name)
+        return run_batch(videos, phrases, fmt, background, self.backend, out_dir,
+                         progress=self.batch_progress.emit, cancel=self.cancel, backend_name=name)
 
     def _track(self) -> TrackReport:
         if self.backend is None:

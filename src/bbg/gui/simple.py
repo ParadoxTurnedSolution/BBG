@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QLayout, QLineEdit, QMessageBox, QPushButton, QRadioButton, QVBoxLayout, QWidget,
 )
 
+from ..composite import BackgroundSettings
+from ..fileio import unique_path  # noqa: F401 (also used by tests)
 from ..project import Project
 from ..video.writer import FORMATS, available_formats
 
@@ -87,23 +89,12 @@ def open_file(path: str | Path) -> None:
     QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
 
-def unique_path(path: Path) -> Path:
-    """`path`, or `name 2.ext`, `name 3.ext`… if it is taken."""
-    if not path.exists():
-        return path
-    n = 2
-    while True:
-        cand = path.with_name(f"{path.stem} {n}{path.suffix}")
-        if not cand.exists():
-            return cand
-        n += 1
-
-
 class WelcomePage(QWidget):
     """What BBG shows before a video is open: one obvious thing to do."""
 
     open_clicked = Signal()
     continue_clicked = Signal(str)
+    folder_clicked = Signal()
 
     def __init__(self):
         super().__init__()
@@ -158,6 +149,16 @@ class WelcomePage(QWidget):
         row.addStretch(1)
         lay.addLayout(row)
         self._recent: str | None = None
+
+        self.folder_button = QPushButton("Or remove the background from every video in a folder")
+        self.folder_button.setFlat(True)
+        self.folder_button.setStyleSheet("color: #2f6fde; font-size: 14px")
+        self.folder_button.clicked.connect(self.folder_clicked)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.folder_button)
+        row.addStretch(1)
+        lay.addLayout(row)
 
         lay.addSpacing(18)
         steps = QLabel("<b>1.</b> Choose a video &nbsp;&nbsp; <b>2.</b> Say or click what to keep "
@@ -384,3 +385,166 @@ class SaveDialog(QDialog):
 
     def result_args(self) -> tuple[str, str]:
         return self.path.text().strip(), self.format()
+
+
+def quick_frames(path: str | Path) -> int:
+    """A video's frame count from its header (no scan); 0 if unreadable."""
+    import av
+
+    try:
+        with av.open(str(path)) as c:
+            v = c.streams.video[0]
+            if v.frames:
+                return int(v.frames)
+            seconds = float(c.duration / 1e6) if c.duration else float(v.duration * v.time_base or 0)
+            return int(seconds * float(v.average_rate or 30))
+    except Exception:
+        return 0
+
+
+class BatchDialog(QDialog):
+    """Remove the background from every video in a folder: which folder,
+    what to keep, what the videos are for, where the results go."""
+
+    def __init__(self, parent, folder: str = "", estimator=None):
+        super().__init__(parent)
+        self.setWindowTitle("Remove the background from a folder")
+        self.estimator = estimator  # (videos, phrases) -> text
+        self.bg = BackgroundSettings("blur")
+        lay = QVBoxLayout(self)
+        lay.setSizeConstraint(QLayout.SetFixedSize)
+
+        lay.addWidget(self._heading("Which folder?"))
+        row = QHBoxLayout()
+        self.folder = QLineEdit(folder)
+        self.folder.textChanged.connect(self._update)
+        row.addWidget(self.folder, 1)
+        b = QPushButton("Choose…")
+        b.clicked.connect(self._choose_folder)
+        row.addWidget(b)
+        lay.addLayout(row)
+        self.count = QLabel()
+        self.count.setStyleSheet("color: #6b7480")
+        lay.addWidget(self.count)
+
+        lay.addWidget(self._heading("What do you want to keep?"))
+        self.keep = QLineEdit()
+        self.keep.setPlaceholderText("Type it: person, dog… (commas between several)")
+        self.keep.textChanged.connect(self._update)
+        lay.addWidget(self.keep)
+
+        lay.addWidget(self._heading("What are the videos for?"))
+        have = {f.key for f in available_formats()}
+        self.purpose = QComboBox()
+        for key, title, _text, fmts in PURPOSES:
+            fmt = next((f for f in fmts if f in have), None)
+            if fmt:
+                self.purpose.addItem(title, fmt)
+        self.purpose.currentIndexChanged.connect(self._update)
+        lay.addWidget(self.purpose)
+        row = QHBoxLayout()
+        self.bg_label = QLabel("Background:")
+        row.addWidget(self.bg_label)
+        self.bg_combo = QComboBox()
+        for k, t in SHARE_BACKGROUNDS:
+            if k != "video":
+                self.bg_combo.addItem(t, k)
+        self.bg_combo.activated.connect(self._bg_chosen)
+        row.addWidget(self.bg_combo, 1)
+        lay.addLayout(row)
+
+        lay.addWidget(self._heading("Where should the results go?"))
+        self.next_to = QRadioButton("Next to each video")
+        self.next_to.setChecked(True)
+        self.elsewhere = QRadioButton("In this folder:")
+        row = QHBoxLayout()
+        row.addWidget(self.elsewhere)
+        self.out = QLineEdit()
+        self.out.textChanged.connect(lambda: self.elsewhere.setChecked(True))
+        row.addWidget(self.out, 1)
+        b = QPushButton("Choose…")
+        b.clicked.connect(self._choose_out)
+        row.addWidget(b)
+        lay.addWidget(self.next_to)
+        lay.addLayout(row)
+
+        self.note = QLabel()
+        self.note.setWordWrap(True)
+        self.note.setFixedWidth(520)
+        self.note.setStyleSheet("color: #6b7480")
+        lay.addWidget(self.note)
+        buttons = QDialogButtonBox()
+        self.ok = buttons.addButton("Start", QDialogButtonBox.AcceptRole)
+        self.ok.setStyleSheet(PRIMARY_STYLE.replace("padding: 8px 18px", "padding: 5px 16px"))
+        buttons.addButton(QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._accept)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+        self._update()
+
+    @staticmethod
+    def _heading(text: str) -> QLabel:
+        label = QLabel(text)
+        label.setStyleSheet("font-weight: bold; margin-top: 6px")
+        return label
+
+    def videos(self) -> list[Path]:
+        from ..batch import videos_in
+
+        folder = Path(self.folder.text().strip())
+        return videos_in(folder) if folder.is_dir() else []
+
+    def phrases(self) -> list[str]:
+        return [p.strip() for p in self.keep.text().split(",") if p.strip()]
+
+    def format(self) -> str:
+        return self.purpose.currentData()
+
+    def _update(self) -> None:
+        videos = self.videos()
+        self.count.setText(f"{len(videos)} video{'s' if len(videos) != 1 else ''} found"
+                           if self.folder.text().strip() else "")
+        share = not FORMATS[self.format()].alpha
+        self.bg_label.setVisible(share)
+        self.bg_combo.setVisible(share)
+        text = self.estimator(videos, self.phrases()) if (self.estimator and videos and self.phrases()) else ""
+        self.note.setText(text)
+        self.note.setVisible(bool(text))
+        self.ok.setEnabled(bool(videos and self.phrases()))
+
+    def _choose_folder(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "Folder of videos", self.folder.text() or last_folder())
+        if d:
+            self.folder.setText(d)
+
+    def _choose_out(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "Put the results in", self.out.text() or self.folder.text())
+        if d:
+            self.out.setText(d)
+
+    def _bg_chosen(self) -> None:
+        self.bg.mode = self.bg_combo.currentData()
+        if self.bg.mode == "colour":
+            c = QColorDialog.getColor(QColor(*self.bg.colour), self, "Background colour")
+            if c.isValid():
+                self.bg.colour = (c.red(), c.green(), c.blue())
+        elif self.bg.mode == "image":
+            p, _ = QFileDialog.getOpenFileName(self, "Background picture", last_folder(), IMAGE_FILTER)
+            if p:
+                self.bg.image_path = p
+            elif not self.bg.image_path:
+                self.bg.mode = "blur"
+                self.bg_combo.setCurrentIndex(0)
+
+    def _accept(self) -> None:
+        if self.elsewhere.isChecked() and not Path(self.out.text().strip()).is_dir():
+            QMessageBox.warning(self, "Remove background", "Choose the folder for the results.")
+            return
+        remember_folder(self.folder.text().strip())
+        self.accept()
+
+    def result_args(self):
+        """(videos, phrases, format, background, output folder or None)."""
+        bg = replace(self.bg) if not FORMATS[self.format()].alpha else BackgroundSettings("transparent")
+        out = self.out.text().strip() if self.elsewhere.isChecked() else None
+        return self.videos(), self.phrases(), self.format(), bg, out

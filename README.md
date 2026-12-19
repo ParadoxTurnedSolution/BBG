@@ -256,6 +256,20 @@ Three steps. The blue bar above the picture always says what to do next.
 BBG saves its work as you go. The `.bbg` folder next to your video can be
 deleted once you're happy with the result; it can be large.
 
+### A whole folder of videos
+
+On the first screen, click **Or remove the background from every video in a
+folder** (or choose **File → Remove background from a folder…**). Choose the
+folder, type what to keep (several things with commas: `person, dog`), say
+what the videos are for, and click **Start**. BBG does each video in turn:
+it looks for what you typed (on the first frame, then further in if it isn't
+there yet), follows it, and saves the result next to each video (or in a
+folder you choose). A video it can't read, or where it finds nothing, is
+listed at the end; the others carry on.
+
+On the command line: `bbg-cli batch FOLDER --phrase person --format h264
+--background blur`.
+
 ### Use only part of the video (optional)
 
 Go to the first frame you want and click **⟦ Start here** (or press **I**),
