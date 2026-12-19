@@ -9,7 +9,9 @@ directly.
 from __future__ import annotations
 
 import threading
+import time
 import traceback
+from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, Signal, Slot
 
@@ -17,7 +19,19 @@ from ..backends import create_backend
 from ..export import export
 from ..project import Project
 from ..selection import Selection
-from ..tracking import Tracker
+from ..tracking import Tracker, TrackReport, plan
+
+
+@dataclass
+class FinishReport:
+    """Remove background: the tracking it needed (if any), then the export."""
+
+    track: TrackReport | None
+    export: object | None  # ExportReport; None if tracking was cancelled
+
+    @property
+    def cancelled(self) -> bool:
+        return self.export is None or self.export.cancelled
 
 
 class Engine(QObject):
@@ -146,9 +160,25 @@ class Engine(QObject):
     # -- long jobs ------------------------------------------------------------
 
     def op_track(self):
+        self.cancel.clear()
+        return self._track()
+
+    def op_export(self, path: str, fmt: str):
+        self.cancel.clear()
+        return self._export(path, fmt)
+
+    def op_finish(self, path: str, fmt: str) -> FinishReport:
+        """Remove background in one go: track whatever isn't yet, then export."""
+        self.cancel.clear()
+        tracked = self._track() if plan(self.project) else None
+        if self.cancel.is_set():
+            return FinishReport(tracked, None)
+        self.project.save()
+        return FinishReport(tracked, self._export(path, fmt))
+
+    def _track(self) -> TrackReport:
         if self.backend is None:
             self.op_load(self.project.backend)
-        self.cancel.clear()
         if self.sel is not None:
             self.sel.forget_clicks()
 
@@ -159,10 +189,11 @@ class Engine(QObject):
                           on_frame=self.frame_written.emit)
         return tracker.run()
 
-    def op_export(self, path: str, fmt: str):
-        self.cancel.clear()
+    def _export(self, path: str, fmt: str):
+        t0 = time.perf_counter()
 
         def prog(done, total):
-            self.progress.emit("export", done, total, 0.0)
+            dt = time.perf_counter() - t0
+            self.progress.emit("export", done, total, done / dt if dt > 0 else 0.0)
 
         return export(self.project, path, fmt, on_progress=prog, cancel=self.cancel)

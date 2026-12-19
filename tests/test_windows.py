@@ -40,9 +40,13 @@ def test_install_and_uninstall(tmp_path, monkeypatch):
     assert all(s["app_id"] == windows.APP_ID for s in st["shortcuts"].values())
     assert st["uninstall_entry"]["InstallLocation"] == str(home.resolve())
     assert "uninstall.ps1" in st["uninstall_entry"]["UninstallString"]
+    # Right-click a video: "Remove background with BBG" opens it in BBG.
+    assert sorted(st["context_menu"]) == sorted(windows.VIDEO_EXTS)
+    cmd = st["context_menu"][".mp4"]
+    assert "pythonw.exe" in cmd and cmd.endswith('-m bbg "%1"')
     windows.uninstall()
     st = windows.status()
-    assert st["shortcuts"] == {} and st["uninstall_entry"] is None
+    assert st["shortcuts"] == {} and st["uninstall_entry"] is None and st["context_menu"] == {}
 
 
 def test_logging_without_a_console(tmp_path, monkeypatch):

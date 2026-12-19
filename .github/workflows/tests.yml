@@ -73,9 +73,12 @@ jobs:
           if ($links.Count -lt 2) { throw "expected Start menu and Desktop shortcuts, found $($links.Count)" }
           foreach ($l in $links) { if ($l.Value.app_id -ne 'ParadoxTurnedSolution.BBG') { throw "shortcut without BBG's app id: $($l.Name)" } }
           if (-not $st.uninstall_entry) { throw "no Settings > Apps entry" }
+          $menu = $st.context_menu.'.mp4'
+          if (-not $menu -or $menu -notmatch 'pythonw\.exe" -m bbg "%1"$') { throw "no right-click entry for videos: $menu" }
           & $py -m bbg.cli demo "$env:RUNNER_TEMP\demo"
           if ($LASTEXITCODE) { throw "demo failed" }
-          Start-Process "$h\.venv\Scripts\pythonw.exe" -ArgumentList '-m', 'bbg', '--backend', 'synthetic' -WorkingDirectory $h
+          # Opened with a project, as a video dropped on the shortcut would be.
+          Start-Process "$h\.venv\Scripts\pythonw.exe" -ArgumentList '-m', 'bbg', '--backend', 'synthetic', "`"$env:RUNNER_TEMP\demo\demo.bbg`"" -WorkingDirectory $h
           Start-Sleep -Seconds 25
           $log = Join-Path $env:LOCALAPPDATA 'BBG\Logs\bbg.log'
           if (-not (Test-Path $log)) { throw "BBG wrote no log" }
@@ -84,6 +87,7 @@ jobs:
           if (-not $open) { throw "BBG had exited" }
           $open | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
           if ((Get-Content $log -Raw) -match 'Traceback') { throw "error in BBG's log" }
+          if ((Get-Content $log -Raw) -notmatch 'Opened .*demo\.mp4') { throw "BBG didn't open the project it was given" }
 
       - name: Update with the same line
         shell: powershell
@@ -107,6 +111,7 @@ jobs:
           if (Test-Path $h) { throw "BBG's folder is still there" }
           if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BBG') { throw "Settings > Apps entry still there" }
           if (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\BBG.lnk')) { throw "Start menu shortcut still there" }
+          if (Test-Path 'HKCU:\Software\Classes\SystemFileAssociations\.mp4\shell\BBG') { throw "right-click entry still there" }
 
   macos:
     if: github.event_name == 'workflow_dispatch' && inputs.macos

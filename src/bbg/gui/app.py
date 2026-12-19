@@ -93,6 +93,42 @@ def install_excepthook() -> None:
     sys.excepthook = hook
 
 
+def make_application(qt_args: list[str]):
+    """The QApplication, which also takes videos opened from Finder.
+
+    On macOS a video dropped on BBG's Dock icon, or opened with Open With →
+    BBG, arrives as a file-open event rather than on the command line, and
+    can arrive before the window exists: it is queued until `deliver_to`.
+    """
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication
+
+    class Application(QApplication):
+        def __init__(self, args):
+            super().__init__(args)
+            self._pending: list[str] = []
+            self._target = None
+
+        def event(self, e):
+            if e.type() == QEvent.FileOpen:
+                path = e.file() or e.url().toLocalFile()
+                if path:
+                    if self._target is None:
+                        self._pending.append(path)
+                    else:
+                        self._target(path)
+                return True
+            return super().event(e)
+
+        def deliver_to(self, target) -> None:
+            self._target = target
+            pending, self._pending = self._pending, []
+            for path in pending[-1:]:  # one video at a time: the last one wins
+                target(path)
+
+    return Application([sys.argv[0], *qt_args])
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="bbg")
     ap.add_argument("path", nargs="?", help="a video, or a .bbg project folder")
@@ -113,10 +149,9 @@ def main(argv: list[str] | None = None) -> int:
             pass
 
     try:
+        from PySide6.QtCore import QTimer
         from PySide6.QtGui import QIcon
-        from PySide6.QtWidgets import QApplication
 
-        from ..project import Project
         from .main_window import MainWindow
     except Exception as e:
         traceback.print_exc()
@@ -124,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
                       f"the Install steps in BBG's instructions.\n\nDetails are in {log_path()}")
         return 1
 
-    app = QApplication([sys.argv[0], *qt_args])
+    app = make_application(qt_args)
     app.setApplicationName("BBG")
     app.setApplicationDisplayName("BBG")
     if ICON.exists():
@@ -133,11 +168,9 @@ def main(argv: list[str] | None = None) -> int:
     win = MainWindow(backend=a.backend)
     win.show()
     if a.path:
-        p = Path(a.path)
-        if (p / "project.json").exists():
-            win.load_project(Project.open(p))
-        else:
-            win.open_video(str(p))
+        # A video dropped on the shortcut (Windows), or named on the command line.
+        QTimer.singleShot(0, lambda: win.open_path(str(Path(a.path).resolve())))
+    QTimer.singleShot(0, lambda: app.deliver_to(win.open_path))
     return app.exec()
 
 

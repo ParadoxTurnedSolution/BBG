@@ -17,7 +17,7 @@ uploaded.
 
 ## Contents
 
-1. Install on a Mac: [what you need](#mac-what-you-need), [four steps](#install-on-a-mac-about-15-minutes), [start BBG](#start-bbg-on-a-mac)
+1. Install on a Mac: [what you need](#mac-what-you-need), [two steps](#install-on-a-mac-about-15-minutes), [start BBG](#start-bbg-on-a-mac)
 2. Install on Windows: [what you need](#windows-what-you-need), [three steps](#install-on-windows-about-20-minutes), [start BBG](#start-bbg-on-windows)
 3. [Remove a background](#remove-a-background-step-by-step): step by step
 4. Update and uninstall: [Mac](#update-or-uninstall-on-a-mac) · [Windows](#update-or-uninstall-on-windows)
@@ -43,30 +43,17 @@ You also need:
 
 ## Install on a Mac (about 15 minutes)
 
-### Step 1 — Install Python
-
-BBG is written in Python, so the Mac needs a recent copy of it.
-
-1. Go to **[python.org/downloads](https://www.python.org/downloads/)**.
-2. Click the big yellow **Download Python 3.…** button.
-3. Open the file it downloads (it's in your **Downloads** folder, called something like `python-3.14.0-macos11.pkg`).
-4. Click **Continue**, **Continue**, **Agree**, **Install**. Type your Mac password if it asks, then **Close**.
-
-A Finder window called "Python 3.…" may open at the end. You can close it.
-
-> Already have Python? The installer in step 3 checks it and tells you if it's not new enough.
-
-### Step 2 — Download BBG
+### Step 1 — Download BBG
 
 1. Go to **[github.com/ParadoxTurnedSolution/BBG](https://github.com/ParadoxTurnedSolution/BBG)** and sign in if GitHub asks.
 2. Click the green **<> Code** button, then **Download ZIP**.
 3. Look in your **Downloads** folder:
-   - If there is a folder called **`BBG-main`**: good, go to step 3.
+   - If there is a folder called **`BBG-main`**: good, go to step 2.
    - If there is a file called **`BBG-main.zip`**: double-click it, and the `BBG-main` folder appears next to it.
 
 Don't open or move anything inside the folder.
 
-### Step 3 — Run the installer
+### Step 2 — Run the installer
 
 1. Open **Terminal**: press **⌘ Space**, type **Terminal**, press **Return**.
    A window with a line of text and a blinking cursor opens.
@@ -82,6 +69,11 @@ The installer checks your Mac, moves BBG into your home folder (as a folder
 called **BBG**), and installs what BBG needs. Text scrolls past for 5 to 10
 minutes; that's normal. It shows its progress as **1/4** to **4/4**.
 
+**At 2/4 it may ask for your Mac password.** BBG runs on Python. If your Mac
+doesn't have a recent Python, the installer downloads the official one from
+python.org and installs it. macOS then shows a small window asking for your
+password: type the one you log in to your Mac with and click **OK**.
+
 **At 4/4 it asks about the model.** BBG uses Meta's **SAM 3.1** model to
 recognise objects (about 1.8 GB, downloaded once). It shows Meta's licence
 terms. The model may be used freely, but not for military or weapons
@@ -93,15 +85,14 @@ by itself. **Close the Terminal window**: BBG doesn't need it, and you won't
 need Terminal again (except to update BBG).
 
 If it stops with a red **✗** line, read the message under it: it says what
-to do. The most common one is "Python 3.11 or newer isn't installed" (do
-step 1, then paste the same line again).
+to do. Usually it's the internet connection: paste the same line again.
 
 > **Why is there a Terminal step at all?** Apps you download have to be
 > signed by Apple's developer programme, or macOS refuses to open them. BBG
 > isn't signed yet. Installing through Terminal builds BBG on your own Mac,
 > which macOS accepts. After this one step, BBG is an ordinary app.
 
-### Step 4 — Put BBG in the Dock (optional)
+### Step 3 — Put BBG in the Dock (optional)
 
 Open **Finder**, click **Applications** in the sidebar, find **BBG** (the
 icon with a person on a checkerboard), and drag it into the **Dock**. From
@@ -112,7 +103,8 @@ then on, one click there starts BBG.
 Open BBG like any other app. Any of these works:
 - **Spotlight:** press **⌘ Space**, type **BBG**, press **Return**.
 - **Finder:** open **Applications** and double-click **BBG**.
-- **The Dock:** if you put it there ([step 4](#step-4--put-bbg-in-the-dock-optional)).
+- **The Dock:** if you put it there ([step 3](#step-3--put-bbg-in-the-dock-optional)).
+- **With a video:** drag the video onto BBG's icon in the Dock, or right-click the video and choose **Open With → BBG**. BBG opens with that video.
 
 No Terminal window appears.
 
@@ -204,6 +196,7 @@ Open BBG like any other app:
 - **Start menu:** click **Start**, type **BBG**, press **Enter**.
 - **Desktop:** double-click the **BBG** icon.
 - **Taskbar:** to keep it there, open BBG, then right-click its icon on the taskbar and choose **Pin to taskbar**.
+- **With a video:** right-click the video and choose **Remove background with BBG** (on Windows 11, click **Show more options** first). Or drag the video onto the BBG icon on the Desktop. BBG opens with that video.
 
 No console window appears.
 
@@ -215,62 +208,77 @@ No console window appears.
 
 ## Remove a background, step by step
 
-On a Mac, **⌥ Option-click** below means hold the Option (⌥) key while
-clicking. On Windows it means **Alt-click**.
+Three steps. The blue bar above the picture always says what to do next.
 
-1. **Open your video.** Click **Open video…** at the top left and choose the clip.
+![Choose a video, say what to keep, press Remove background](docs/welcome.png)
+
+1. **Choose a video.** Drag it onto BBG's window, or click **Choose a video…**.
    - BBG makes a folder next to the video, named after it (e.g. `holiday.bbg`), where it keeps its work.
-   - If you open the same video later, BBG asks whether to continue where you left off.
+   - If you open the same video later, BBG asks whether to carry on where you left off. The first screen also offers to carry on with the last video.
 
-2. **Tell BBG what to keep.** Either:
-   - **Type it.** In the **Find** box on the right, type a short word or two ("dog", "person", "red car") and press **Return** (Enter). Everything that matches gets a coloured outline and appears in the **Objects** list.
-   - **Click it.** Click on the thing in the picture. Click again on parts it missed. **⌥ Option-click** (Alt-click) on parts it shouldn't have included.
+2. **Say what to keep.** Either:
+   - **Type it.** In the box on the right, type a word or two ("dog", "person", "red car") and press **Return** (Enter). Everything that matches is coloured in and appears in the list.
+   - **Click it.** Click on the thing in the picture. Click again on any part it missed. **⌥ Option-click** on a Mac (**Alt-click** on Windows) takes away a part it shouldn't have included.
    - **Draw round it.** Press and drag a box around it.
 
-   To start a *second* object by clicking, press **+ New** first. Otherwise your click adds to the object that's selected in the list.
+   Only ticked objects are kept: untick anything that should go with the
+   background. To start a *second* object by clicking, press **+ New** first;
+   otherwise a click adds to the object selected in the list.
 
-3. **Press ▶ Track** (top). BBG follows every object through the whole clip. A bar at the bottom shows the progress and the time left. You can keep watching; **Cancel** stops it.
+3. **Press Remove background…** (the blue button, bottom right). BBG asks what the video is for:
 
-4. **Check the result.** Use the controls under the picture:
-
-   | Control | What it does |
+   | Choose | You get |
    |---|---|
-   | **◀ ▶** (or the ← → keys) | Step one frame back or forward |
-   | **▶ Play** (or Space) | Play the clip |
-   | **⚑◀ ▶⚑** | Jump to the moments BBG marked as doubtful (red marks on the timeline) |
-   | The **timeline** | One coloured bar per object, showing where it is in the clip. Click anywhere on it to jump there |
+   | **To watch or share** | An MP4 that plays everywhere. MP4 can't be see-through, so the background is replaced: by the original background, blurred (the default), or a colour, a picture or another video |
+   | **To edit in a video editor** | A see-through ProRes 4444 `.mov`, for Final Cut Pro, Premiere Pro, DaVinci Resolve and the like. The files are large |
+   | **For a web page** | A see-through WebM |
 
-5. **Fix any mistakes.** Go to a frame where an outline is wrong. Select the object in the list, then click on the parts it missed (⌥ Option-click or Alt-click for parts it shouldn't have). Press **▶ Track** again. Only the part of the clip near your fix is redone.
-   - **Undo fix** removes your correction on the current frame.
-   - If an object shows up twice in the list (e.g. "dog 1" and "dog 2" for the same dog), select one, click **Merge into…** and choose the other. Then Track again.
-
-6. **Choose what stays.** The tick box next to each object decides whether it stays in the final video. Untick anything you want removed with the background.
-
-7. **Choose the background** (right-hand side). The **Result** view shows how it will look.
-
-   | Background | Result |
-   |---|---|
-   | **Transparent** | No background at all, for putting the clip over something else in an editing app |
-   | **Colour** | A plain colour (click **Choose…**). Green is the default |
-   | **Image** | A picture of your choice (click **Choose…**) |
-   | **Blur** | The original background, blurred |
-   | **Video** | Another video (click **Choose…**) |
-
-   **Edges:** *Grow / shrink* moves the outline outwards or inwards. *Feather* softens it. *Smoothing* calms flickering edges.
-
-8. **Save the result.** Click **Export…**, choose a format, and click **OK**. The new video is saved next to the original unless you choose somewhere else.
-
-   | If you want to… | Choose |
-   |---|---|
-   | Edit it further in Final Cut, Premiere, DaVinci Resolve or iMovie | **ProRes 4444 with alpha** (big files, keeps transparency) |
-   | Use it in Apple apps (Keynote, Final Cut, Motion) with smaller files (Mac only) | **HEVC with alpha** |
-   | Post or send it, with the new background | **H.264** (plays everywhere) or **HEVC** (smaller). Pick a background other than *Transparent* first |
-   | Put it on a website | **VP9 with alpha (.webm)** |
-   | Get every frame as a picture | **PNG sequence** |
-   | Get the black-and-white cut-out shape only | **Matte only** |
+   Click **Remove background**. BBG follows what you chose through the whole
+   video, then saves it next to the original, as e.g. `holiday (no
+   background).mp4`. A window shows how long is left; **Cancel** stops it.
+   When it's done, click **Show in Finder** (**Show in File Explorer**) or
+   **Play it**.
 
 BBG saves its work as you go. The `.bbg` folder next to your video can be
-deleted once you're happy with the export; it can be large.
+deleted once you're happy with the result; it can be large.
+
+### Check it before saving (optional)
+
+Press **▶ Track** (top). BBG follows every object through the whole clip,
+then shows the **Result**. Use the controls under the picture to look through it:
+
+| Control | What it does |
+|---|---|
+| **◀ ▶** (or the ← → keys) | Step one frame back or forward |
+| **▶ Play** (or Space) | Play the clip |
+| **⚑◀ ▶⚑** | Jump to the moments BBG marked as doubtful (red marks on the timeline) |
+| The **timeline** | One coloured bar per object, showing where it is in the clip. Click anywhere on it to jump there |
+| **Show:** Selection / Result / Matte | What's kept in colour / the finished picture / black and white |
+
+**To fix a mistake**, go to a frame where it's wrong, select the object in
+the list, and click on the parts it missed (⌥ Option-click or Alt-click for
+parts it shouldn't have). Press **▶ Track** again: only the part of the clip
+near your fix is redone. Under **More** (below the list):
+- **Undo the fix on this frame** removes your correction.
+- **Merge into…**: if an object shows up twice (e.g. "dog 1" and "dog 2" for the same dog), select one and merge it into the other. Then Track again.
+- **Find look-alikes**: drag a box round one example to add every similar object.
+
+### More options
+
+Click **More options** (right side, under the list):
+- **Quality:** **Fast** tracks quicker, a little less accurately.
+- **Background:** what the **Result** view shows behind what's kept.
+- **Edges:** *Grow / shrink* moves the outline outwards or inwards. *Feather* softens it. *Smoothing* calms flickering edges.
+
+**Other formats:** **File → Save in another format…** (or **Other formats…**
+in the Remove background window) offers every format:
+
+| If you want… | Choose |
+|---|---|
+| Apple apps (Keynote, Final Cut, Motion) with smaller see-through files (Mac only) | **HEVC with alpha** |
+| A smaller MP4 than H.264 | **HEVC** (set a background under More options first) |
+| Every frame as a picture | **PNG sequence** |
+| The black-and-white cut-out shape only | **Matte only** |
 
 ---
 
@@ -278,7 +286,7 @@ deleted once you're happy with the export; it can be large.
 
 **To update**, do the same as installing:
 
-1. Download BBG again ([step 2](#step-2--download-bbg)), so that a fresh `BBG-main` folder is in Downloads.
+1. Download BBG again ([step 1](#step-1--download-bbg)), so that a fresh `BBG-main` folder is in Downloads.
 2. In Terminal, paste the same line as before and press **Return**:
 
    ```bash
@@ -328,16 +336,17 @@ Your videos and the `.bbg` folders next to them are left alone.
 
 | What happens | What to do |
 |---|---|
-| Terminal says **`No such file or directory`** | The `BBG-main` folder isn't in Downloads. Do [step 2](#step-2--download-bbg) again, and double-click the ZIP if there is one. If your browser saved it as `BBG-main 2`, delete the old `BBG-main` folder and rename the new one |
+| Terminal says **`No such file or directory`** | The `BBG-main` folder isn't in Downloads. Do [step 1](#step-1--download-bbg) again, and double-click the ZIP if there is one. If your browser saved it as `BBG-main 2`, delete the old `BBG-main` folder and rename the new one |
 | **"There is already a folder called BBG in your home folder, and it isn't BBG"** | You have a folder of your own called BBG. Rename it (click its name in Finder, press Return, type a new name), then paste the install line again |
-| **"Python 3.11 or newer isn't installed"** | Do [step 1](#step-1--install-python), then paste the install line again |
+| **"Python wasn't installed"** | Paste the install line again, and type your Mac password when the small window asks. If your Mac account isn't an administrator, ask someone who is to type theirs |
+| **"Python couldn't be downloaded"** | Check the internet connection, then paste the install line again |
 | **"This Mac doesn't have an Apple chip"** | BBG can't run on Intel Macs |
 | **"Terminal is running under Rosetta"** | Follow the instructions it prints, then try again |
 | **"Something went wrong"** while installing | Usually the internet connection. Paste the same line again |
 | The model download says **401**, **403**, or asks you to **log in** | Create a free account at [huggingface.co](https://huggingface.co), open the [model's page](https://huggingface.co/mlx-community/sam3.1-bf16) and accept its terms if asked, then make a token (your picture → Settings → Access Tokens → Create, type "Read"). Paste `cd ~/BBG && .venv/bin/hf auth login` into Terminal, paste the token when asked, then `.venv/bin/bbg-cli download-model` |
 | **CERTIFICATE_VERIFY_FAILED** in Terminal | In Finder, open Applications → Python 3.… and double-click **Install Certificates.command**. Then try again |
-| **"BBG can't find its files"** when opening BBG | The BBG folder in your home folder was moved, renamed or deleted. Put it back, or install again ([step 2](#step-2--download-bbg) and [step 3](#step-3--run-the-installer)) |
-| **"BBG couldn't repair itself"** | Install again ([step 2](#step-2--download-bbg) and [step 3](#step-3--run-the-installer)). Your projects and the model are kept |
+| **"BBG can't find its files"** when opening BBG | The BBG folder in your home folder was moved, renamed or deleted. Put it back, or install again ([step 1](#step-1--download-bbg) and [step 2](#step-2--run-the-installer)) |
+| **"BBG couldn't repair itself"** | Install again ([step 1](#step-1--download-bbg) and [step 2](#step-2--run-the-installer)). Your projects and the model are kept |
 | macOS says BBG **"can't be opened"**, or is from an **"unidentified developer"** | Open System Settings → Privacy & Security, scroll down, and click **Open Anyway** next to BBG. (This shouldn't happen, because the installer builds BBG on your Mac) |
 | You clicked **Don't Allow** when macOS asked about a folder | System Settings → Privacy & Security → Files and Folders → BBG: switch the folder on |
 | Nothing happens when you open BBG | Wait half a minute (the first start is slow). Then see the log: in Finder, choose **Go → Go to Folder…**, paste `~/Library/Logs/BBG`, press Return |
@@ -363,10 +372,12 @@ Your videos and the `.bbg` folders next to them are left alone.
 
 | What happens | What to do |
 |---|---|
-| BBG is **very slow**, or the computer is struggling | Quit other apps (especially web browsers with many tabs). Choose **Fast** next to *Quality* before pressing Track |
-| An outline is **wrong in a few places** | Fix it on the worst frame and Track again ([step 5](#remove-a-background-step-by-step)) |
+| BBG is **very slow**, or the computer is struggling | Quit other apps (especially web browsers with many tabs). Under **More options**, set *Quality* to **Fast** |
+| An outline is **wrong in a few places** | Fix it on the worst frame and Track again ([check it before saving](#check-it-before-saving-optional)) |
+| **"Couldn't find …"** after typing what to keep | Try another word ("person" rather than "man in a hat"), go to a frame where it's easy to see, or click on it instead |
+| You're not sure what to do next | Read the blue bar above the picture, or choose **Help → How to use BBG** |
 | **Shadows or reflections** aren't kept | BBG keeps the object itself, not its shadow |
-| Anything else | BBG keeps a log of what it did: `bbg.log`, in `~/Library/Logs/BBG` on a Mac, `%LOCALAPPDATA%\BBG\Logs` on Windows. Send it to whoever looks after BBG, with a screenshot of any message |
+| Anything else | BBG keeps a log of what it did (**Help → Show BBG's log file**): `bbg.log`, in `~/Library/Logs/BBG` on a Mac, `%LOCALAPPDATA%\BBG\Logs` on Windows. Send it to whoever looks after BBG, with a screenshot of any message |
 
 ---
 
@@ -389,9 +400,9 @@ backend, not SAM.
 | Tracking: keyframes, nearest-keyframe ownership, partial re-tracking, re-detection of typed phrases, flags, merge | done | tests with the synthetic backend (J > 0.95 against ground truth) |
 | SAM 3.1 backend, macOS (mlx-vlm 0.7.11) | done | `tests/test_sam3_backend.py` (slow; 3 tests, passing) runs mlx-vlm's real SAM 3.1 code with random weights in a shallow, narrow config: phrase detection, clicks with refinement, session start, object order on add, bounded tracker memory, the full tracker loop. **Mask quality and speed: not measured** |
 | SAM 3 backend, Windows and Linux (transformers 5.27.1, PyTorch) | done | `tests/test_sam3_torch_backend.py` (3 tests, in the normal suite) runs transformers' real SAM 3 code with random weights in a small config, the same checks. **Mask quality and speed: not measured**; no GPU tested |
-| GUI (PySide6) | done | offscreen end-to-end test: select, track, view modes, export |
-| `install.sh`, `BBG.app` (macOS) | done | shellcheck; bundle and launcher tests with a stubbed `osascript`; install flows run on Linux. **Not yet run on a Mac**: whether the menu bar and Dock say "BBG" (rather than "Python") is untested |
-| `install.ps1`, shortcuts, Settings > Apps entry, `uninstall.ps1` (Windows) | done | the Windows CI job runs the README's install line on a GitHub Windows machine (CPU PyTorch, no model), checks the shortcuts and Apps entry, starts BBG with `pythonw` and reads its log, updates with the same line, and uninstalls. **No GPU, and no real model, on that machine** |
+| GUI (PySide6) | done | offscreen tests: welcome screen, dropping a video in, the next-step hints, select, track, view modes, Remove background (tracks then saves in one go), the save dialog's choices, cancelling, macOS file-open events |
+| `install.sh`, `BBG.app` (macOS) | done | shellcheck; bundle and launcher tests with a stubbed `osascript`; install flows run on Linux; the Python download-and-install step run against stubs (good download, wrongly signed download, cancelled password). **Not yet run on a Mac**: whether the menu bar and Dock say "BBG" (rather than "Python"), installing python.org's Python, and opening a video dropped on the Dock icon are untested |
+| `install.ps1`, shortcuts, Settings > Apps entry, right-click entry, `uninstall.ps1` (Windows) | done | the Windows CI job runs the README's install line on a GitHub Windows machine (CPU PyTorch, no model), checks the shortcuts, Apps entry and right-click entry, starts BBG with `pythonw` and a project and reads its log, updates with the same line, and uninstalls. **No GPU, and no real model, on that machine** |
 | Windows-safe files: non-ASCII paths, briefly locked files | done | `tests/test_fileio.py`, in the Windows CI job |
 | Phase 0 spike harness | done | dry run with the synthetic backend |
 
@@ -461,8 +472,9 @@ src/bbg/
   export.py          kept objects over a background, full resolution
   project.py         the .bbg project folder, merging objects
   fileio.py          image files and atomic replaces that also work on Windows
-  windows.py         Start menu / Desktop shortcuts and the Settings > Apps entry
-  gui/               PySide6 window; the engine thread that owns the model
+  windows.py         Start menu / Desktop shortcuts, the Settings > Apps entry, the right-click entry
+  gui/               PySide6 window (simple.py: welcome screen, Remove background dialog); the
+                     engine thread that owns the model
   cli.py, metrics.py, memory.py, synthetic.py
 spike/               Phase 0 measurement harness
 install.sh           the macOS installer (also updates and repairs)

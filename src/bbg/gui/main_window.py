@@ -1,4 +1,10 @@
-"""BBG's main window (layout as sketched in SCOPE.md §2)."""
+"""BBG's main window (layout as sketched in SCOPE.md §2).
+
+Kept simple on purpose: a welcome screen until a video is open (drag one in,
+or press the one big button), a line above the picture that says what to do
+next, and one button, Remove background…, that tracks whatever needs it and
+saves the video. Everything else is under More options.
+"""
 
 from __future__ import annotations
 
@@ -6,15 +12,14 @@ import sys
 import time
 from pathlib import Path
 
-import cv2
 import numpy as np
 from PySide6.QtCore import QThread, QTimer, Qt, Signal
 from PySide6.QtGui import QAction, QColor, QIcon, QKeySequence, QPixmap
 from PySide6.QtWidgets import (
     QButtonGroup, QColorDialog, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
     QFormLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
-    QMainWindow, QMessageBox, QProgressBar, QPushButton, QRadioButton, QSlider, QSplitter,
-    QStatusBar, QToolBar, QVBoxLayout, QWidget,
+    QMainWindow, QMenu, QMessageBox, QProgressBar, QProgressDialog, QPushButton, QRadioButton,
+    QSlider, QSplitter, QStackedWidget, QStatusBar, QToolBar, QToolButton, QVBoxLayout, QWidget,
 )
 
 from ..composite import MODES, BackgroundSettings, BackgroundSource, compose, overlay, union
@@ -24,12 +29,27 @@ from ..project import Project
 from ..tracking import find_flags
 from ..video.reader import VideoReader
 from ..video.writer import available_formats
+from .app import log_path
 from .engine import Engine
+from .simple import (
+    IMAGE_FILTER, PRIMARY_STYLE, REVEAL, VIDEO_FILTER, SaveDialog, WelcomePage, first_openable,
+    last_folder, open_file, remember_folder, reveal, settings,
+)
 from .timeline import Timeline
 from .viewer import Viewer, to_qimage
 
-VIDEO_FILTER = "Video (*.mov *.mp4 *.m4v *.mkv *.avi *.webm);;All files (*)"
 ALT = "⌥ Option" if sys.platform == "darwin" else "Alt"
+HOW_TO = (
+    "<b>1. Choose a video.</b> Drag it onto BBG's window, or press Choose a video.<br><br>"
+    "<b>2. Say what to keep.</b> Type it in the box on the right (person, dog, red car…) "
+    "and press Find. Or click on it in the picture: each click adds a bit, "
+    f"{ALT}-click takes a bit away, and dragging a box picks everything inside it. "
+    "Only ticked objects are kept.<br><br>"
+    "<b>3. Press Remove background…</b>, say what the video is for, and BBG does the rest: "
+    "it follows what you chose through the whole video and saves the result.<br><br>"
+    "To check the whole video first, press ▶ Track, then play it. Where something "
+    "goes wrong, click on that frame to fix it and Track again: BBG re-tracks from there."
+)
 
 
 def checkerboard(w: int, h: int, cell: int = 12) -> np.ndarray:
@@ -47,9 +67,11 @@ def swatch(colour, size: int = 12) -> QIcon:
 
 
 class ExportDialog(QDialog):
+    """Every format, for people who know what they want (Other formats…)."""
+
     def __init__(self, parent, project: Project):
         super().__init__(parent)
-        self.setWindowTitle("Export")
+        self.setWindowTitle("Save in another format")
         self.formats = available_formats()
         lay = QFormLayout(self)
         self.fmt = QComboBox()
@@ -115,6 +137,7 @@ class MainWindow(QMainWindow):
         super().__init__()
         self.setWindowTitle("BBG — Background Be Gone")
         self.resize(1280, 800)
+        self.setAcceptDrops(True)
         self.backend_override = backend
         self.project: Project | None = None
         self.reader: VideoReader | None = None
@@ -122,11 +145,15 @@ class MainWindow(QMainWindow):
         self.selected: int | None = None
         self.view_mode = "overlay"
         self.busy: str | None = None
+        self.model_ready = False
         self._rgb = None
         self._bg_source = None
         self._checker = None
         self._play_iter = None
         self._last_timeline = 0.0
+        self._progress_dialog: QProgressDialog | None = None
+        self._finish_name = ""
+        self._finish_tracks = False
 
         self.engine = Engine()
         self.thread = QThread(self)
@@ -150,37 +177,61 @@ class MainWindow(QMainWindow):
     # -- layout ---------------------------------------------------------------
 
     def _build(self):
-        tb = QToolBar("Main")
-        tb.setMovable(False)
-        self.addToolBar(tb)
-
-        def action(text, slot, shortcut=None):
+        def action(text, slot, shortcut=None, menu=None, tip=None):
             a = QAction(text, self)
             a.triggered.connect(slot)
             if shortcut:
                 a.setShortcut(QKeySequence(shortcut))
-            tb.addAction(a)
+            if tip:
+                a.setToolTip(tip)
+                a.setStatusTip(tip)
+            if menu is not None:
+                menu.addAction(a)
+            self.addAction(a)  # shortcuts work wherever the focus is
             return a
 
-        self.a_open = action("Open video…", self.choose_video, "Ctrl+O")
-        self.a_open_project = action("Open project…", self.choose_project, "Ctrl+Shift+O")
-        self.a_save = action("Save", lambda: self._req("save"), "Ctrl+S")
-        tb.addSeparator()
-        tb.addWidget(QLabel(" Quality "))
-        self.quality = QComboBox()
-        self.quality.addItem("Balanced", "balanced")
-        self.quality.addItem("Fast", "fast")
-        self.quality.currentIndexChanged.connect(self._quality_changed)
-        tb.addWidget(self.quality)
-        tb.addSeparator()
-        self.a_track = action("▶ Track", self.track, "Ctrl+T")
-        self.a_cancel = action("Cancel", self.cancel_job, "Esc")
-        tb.addSeparator()
-        self.a_export = action("Export…", self.export, "Ctrl+E")
+        file_menu = self.menuBar().addMenu("&File")
+        self.a_open = action("Open video…", self.choose_video, "Ctrl+O", file_menu)
+        self.a_open_project = action("Open project…", self.choose_project, "Ctrl+Shift+O", file_menu)
+        self.a_save = action("Save project", lambda: self._req("save"), "Ctrl+S", file_menu)
+        file_menu.addSeparator()
+        self.a_remove = action("Remove background…", self.remove_background, "Ctrl+E", file_menu)
+        self.a_export = action("Save in another format…", self.export, "Ctrl+Shift+E", file_menu)
+        file_menu.addSeparator()
+        quit_action = action("Quit", self.close, "Ctrl+Q", file_menu)
+        quit_action.setMenuRole(QAction.QuitRole)
+        help_menu = self.menuBar().addMenu("&Help")
+        action("How to use BBG", self.show_help, "F1", help_menu)
+        action("Show BBG's log file", self.show_log, None, help_menu)
 
-        central = QWidget()
-        root = QVBoxLayout(central)
+        tb = QToolBar("Main")
+        tb.setMovable(False)
+        tb.setToolButtonStyle(Qt.ToolButtonTextOnly)
+        self.addToolBar(tb)
+        tb.addAction(self.a_open)
+        tb.addSeparator()
+        self.a_track = action("▶ Track", self.track, "Ctrl+T",
+                              tip="Follow what you chose through the whole video, to check it "
+                                  "before saving (Remove background does this for you)")
+        tb.addAction(self.a_track)
+        self.a_cancel = action("Cancel", self.cancel_job, "Esc")
+        tb.addAction(self.a_cancel)
+
+        self.pages = QStackedWidget()
+        self.welcome = WelcomePage()
+        self.welcome.open_clicked.connect(self.choose_video)
+        self.welcome.continue_clicked.connect(self.open_path)
+        self.pages.addWidget(self.welcome)
+
+        editor = QWidget()
+        root = QVBoxLayout(editor)
         root.setContentsMargins(6, 6, 6, 6)
+        self.guide = QLabel()
+        self.guide.setWordWrap(True)
+        self.guide.setTextFormat(Qt.RichText)
+        self.guide.setStyleSheet("background: #eef3fc; color: #1d2a3a; border-radius: 6px; "
+                                 "padding: 8px 12px; font-size: 14px")
+        root.addWidget(self.guide)
         split = QSplitter(Qt.Horizontal)
         self.viewer = Viewer()
         self.viewer.clicked.connect(self._on_click)
@@ -212,7 +263,8 @@ class MainWindow(QMainWindow):
         self.timeline = Timeline()
         self.timeline.seek.connect(self.show_frame)
         root.addWidget(self.timeline)
-        self.setCentralWidget(central)
+        self.pages.addWidget(editor)
+        self.setCentralWidget(self.pages)
 
         sb = QStatusBar()
         self.progress = QProgressBar()
@@ -230,10 +282,10 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(4, 0, 0, 0)
 
-        find_box = QGroupBox("Find")
+        find_box = QGroupBox("What do you want to keep?")
         fl = QHBoxLayout(find_box)
         self.find_edit = QLineEdit()
-        self.find_edit.setPlaceholderText("a short phrase: dog, red car…")
+        self.find_edit.setPlaceholderText("Type it here: person, dog, red car…")
         self.find_edit.returnPressed.connect(self._on_find)
         self.find_button = QPushButton("Find")
         self.find_button.clicked.connect(self._on_find)
@@ -241,7 +293,7 @@ class MainWindow(QMainWindow):
         fl.addWidget(self.find_button)
         lay.addWidget(find_box)
 
-        obj_box = QGroupBox("Objects  (tick = keep)")
+        obj_box = QGroupBox("Kept objects (untick to drop one)")
         ol = QVBoxLayout(obj_box)
         self.objects = QListWidget()
         self.objects.itemChanged.connect(self._on_item_changed)
@@ -251,43 +303,67 @@ class MainWindow(QMainWindow):
         self.new_button = QPushButton("+ New")
         self.new_button.setCheckable(True)
         self.new_button.setToolTip("The next click or box starts a new object")
-        self.similar_button = QPushButton("Find similar")
-        self.similar_button.setCheckable(True)
-        self.similar_button.setToolTip("Drag a box round one example to add every look-alike")
         self.delete_button = QPushButton("Delete")
         self.delete_button.clicked.connect(self._delete_selected)
-        self.undo_key_button = QPushButton("Undo fix")
-        self.undo_key_button.setToolTip("Remove the selected object's keyframe on this frame")
-        self.undo_key_button.clicked.connect(self._clear_keyframe)
-        for b in (self.new_button, self.similar_button, self.delete_button):
+        self.more_objects = QToolButton()
+        self.more_objects.setText("More")
+        self.more_objects.setPopupMode(QToolButton.InstantPopup)
+        menu = QMenu(self.more_objects)
+        self.similar_action = menu.addAction("Find look-alikes (drag a box round one)")
+        self.similar_action.setCheckable(True)
+        self.similar_action.setToolTip("Drag a box round one example to add every look-alike")
+        self.merge_action = menu.addAction("Merge into…", self._merge_selected)
+        self.undo_key_action = menu.addAction("Undo the fix on this frame", self._clear_keyframe)
+        self.more_objects.setMenu(menu)
+        for b in (self.new_button, self.delete_button, self.more_objects):
             row.addWidget(b)
         ol.addLayout(row)
-        row2 = QHBoxLayout()
-        self.merge_button = QPushButton("Merge into…")
-        self.merge_button.setToolTip("Fold the selected object into another (e.g. a duplicate 'ball 2' into 'ball 1')")
-        self.merge_button.clicked.connect(self._merge_selected)
-        row2.addWidget(self.merge_button)
-        row2.addWidget(self.undo_key_button)
-        ol.addLayout(row2)
-        hint = QLabel("Click = add to the selected object (or start one) · "
-                      f"{ALT}-click = subtract · drag = box")
+        hint = QLabel("Click = add · " f"{ALT}-click = take away · drag = box")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: gray; font-size: 11px")
         ol.addWidget(hint)
         lay.addWidget(obj_box, 1)
 
-        view_box = QGroupBox("View")
-        vl = QHBoxLayout(view_box)
+        view_row = QHBoxLayout()
+        view_row.addWidget(QLabel("Show:"))
         self.view_group = QButtonGroup(self)
-        for i, (key, text) in enumerate([("overlay", "Overlay"), ("matte", "Matte"), ("result", "Result")]):
+        self.view_buttons: dict[str, QRadioButton] = {}
+        for i, (key, text, tip) in enumerate([
+                ("overlay", "Selection", "What's kept, in colour"),
+                ("result", "Result", "The finished picture, as it will be saved"),
+                ("matte", "Matte", "Black and white: white is kept")]):
             rb = QRadioButton(text)
+            rb.setToolTip(tip)
             rb.setChecked(i == 0)
             rb.toggled.connect(lambda on, k=key: on and self._set_view(k))
             self.view_group.addButton(rb)
-            vl.addWidget(rb)
-        lay.addWidget(view_box)
+            self.view_buttons[key] = rb
+            view_row.addWidget(rb)
+        view_row.addStretch(1)
+        lay.addLayout(view_row)
 
-        bg_box = QGroupBox("Background")
+        self.more_toggle = QToolButton()
+        self.more_toggle.setText("More options")
+        self.more_toggle.setCheckable(True)
+        self.more_toggle.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self.more_toggle.setArrowType(Qt.RightArrow)
+        self.more_toggle.setStyleSheet("QToolButton { border: none; }")
+        self.more_toggle.toggled.connect(self._toggle_more)
+        lay.addWidget(self.more_toggle)
+        self.advanced = QWidget()
+        al = QVBoxLayout(self.advanced)
+        al.setContentsMargins(0, 0, 0, 0)
+
+        q_box = QGroupBox("Tracking")
+        ql = QFormLayout(q_box)
+        self.quality = QComboBox()
+        self.quality.addItem("Balanced", "balanced")
+        self.quality.addItem("Fast", "fast")
+        self.quality.currentIndexChanged.connect(self._quality_changed)
+        ql.addRow("Quality", self.quality)
+        al.addWidget(q_box)
+
+        bg_box = QGroupBox("Background (for the Result view)")
         bl = QFormLayout(bg_box)
         self.bg_mode = QComboBox()
         for m in MODES:
@@ -297,15 +373,31 @@ class MainWindow(QMainWindow):
         self.bg_pick = QPushButton("Choose…")
         self.bg_pick.clicked.connect(self._bg_pick)
         bl.addRow("", self.bg_pick)
-        lay.addWidget(bg_box)
+        al.addWidget(bg_box)
 
         edge_box = QGroupBox("Edges")
         el = QFormLayout(edge_box)
         self.grow = self._slider(-20, 20, 0, el, "Grow / shrink")
         self.feather = self._slider(0, 20, 2, el, "Feather")
         self.smooth = self._slider(0, 100, 30, el, "Smoothing")
-        lay.addWidget(edge_box)
+        al.addWidget(edge_box)
+        lay.addWidget(self.advanced)
+        more = settings().value("more_options", False)
+        self.more_toggle.setChecked(more in (True, "true"))
+        self._toggle_more(self.more_toggle.isChecked())
+
+        self.remove_button = QPushButton("Remove background…")
+        self.remove_button.setStyleSheet(PRIMARY_STYLE + "QPushButton { font-size: 16px; padding: 12px; }")
+        self.remove_button.setToolTip("Save the video without its background (Ctrl+E)")
+        self.remove_button.clicked.connect(self.remove_background)
+        lay.addSpacing(6)
+        lay.addWidget(self.remove_button)
         return panel
+
+    def _toggle_more(self, on: bool):
+        self.advanced.setVisible(on)
+        self.more_toggle.setArrowType(Qt.DownArrow if on else Qt.RightArrow)
+        settings().setValue("more_options", bool(on))
 
     def _slider(self, lo, hi, value, form, label) -> QSlider:
         s = QSlider(Qt.Horizontal)
@@ -315,24 +407,86 @@ class MainWindow(QMainWindow):
         form.addRow(label, s)
         return s
 
+    def show_log(self):
+        if Path(log_path()).exists():
+            reveal(log_path())
+        else:
+            QMessageBox.information(self, "BBG", "BBG is writing to the window it was started "
+                                    f"from, so there is no log file ({log_path()}).")
+
+    def show_help(self):
+        box = QMessageBox(self)
+        box.setWindowTitle("How to use BBG")
+        box.setTextFormat(Qt.RichText)
+        box.setText(HOW_TO)
+        box.exec()
+
+    # -- what to do next --------------------------------------------------------
+
+    def _update_guide(self):
+        p = self.project
+        if p is None:
+            return
+        if self.busy in ("download", "load", "login"):
+            text = "Getting BBG ready… The first time, this takes a few minutes."
+        elif not self.model_ready and not p.backend == "synthetic" and self.busy is None and not p.objects:
+            text = ("BBG needs its model to find things. Open the video again "
+                    "(File → Open video…) to download it.")
+        elif not p.objects:
+            text = ("<b>Step 1 of 2: what do you want to keep?</b> Type it in the box on the right "
+                    "(for example <i>person</i>) and press Find, or click on it in the picture.")
+        elif not any(o.keep for o in p.objects.values()):
+            text = "Tick at least one object on the right to keep it."
+        else:
+            text = ("<b>Step 2 of 2:</b> the coloured parts are kept. Click to add a missed bit, "
+                    f"{ALT}-click to take a bit away. When it looks right, press "
+                    "<b>Remove background…</b> (bottom right).")
+        self.guide.setText(text)
+
     # -- project ----------------------------------------------------------------
 
     def choose_video(self):
-        path, _ = QFileDialog.getOpenFileName(self, "Open video", "", VIDEO_FILTER)
+        if not self._can_open():
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "Choose a video", last_folder(), VIDEO_FILTER)
         if path:
+            remember_folder(path)
             self.open_video(path)
 
     def choose_project(self):
-        path = QFileDialog.getExistingDirectory(self, "Open project (.bbg folder)")
+        if not self._can_open():
+            return
+        path = QFileDialog.getExistingDirectory(self, "Open project (.bbg folder)", last_folder())
         if path:
-            self.load_project(Project.open(path))
+            self.open_path(path)
+
+    def _can_open(self) -> bool:
+        if self.busy is not None:
+            QMessageBox.information(self, "BBG", "BBG is busy. Wait for it to finish, or press Cancel.")
+            return False
+        return True
+
+    def open_path(self, path: str):
+        """A video or a project folder: from a drop, the Dock, or the command line."""
+        if not self._can_open():
+            return
+        p = Path(path)
+        if (p / "project.json").exists():
+            try:
+                project = Project.open(p)
+            except Exception as e:
+                QMessageBox.warning(self, "BBG", f"Can't open {p.name}:\n{e}")
+                return
+            self.load_project(project)
+        else:
+            self.open_video(str(p))
 
     def open_video(self, path: str):
         root = Path(path).with_suffix(".bbg")
         if (root / "project.json").exists():
             ans = QMessageBox.question(self, "Open video",
-                                       f"{root.name} already has a project. Continue it?\n"
-                                       "(No starts again and discards it.)",
+                                       f"You've worked on {Path(path).name} before. Carry on where you left off?\n"
+                                       "(No starts again and discards that work.)",
                                        QMessageBox.Yes | QMessageBox.No | QMessageBox.Cancel)
             if ans == QMessageBox.Cancel:
                 return
@@ -342,7 +496,7 @@ class MainWindow(QMainWindow):
         try:
             p = Project.create(root, path, overwrite=True)
         except Exception as e:
-            QMessageBox.warning(self, "Open video", f"Cannot open {path}:\n{e}")
+            QMessageBox.warning(self, "Open video", f"BBG can't open {Path(path).name}:\n{e}")
             return
         self.load_project(p)
 
@@ -354,17 +508,50 @@ class MainWindow(QMainWindow):
         self.project = p
         self.reader = VideoReader(p.video_path)
         self._bg_source = None
+        self._rgb = None
         self._checker = checkerboard(*p.work_size)
         self.selected = None
+        self.model_ready = False
+        print(f"Opened {p.video_path} (project {p.root})", flush=True)
+        settings().setValue("recent_project", str(p.root))
+        remember_folder(p.video_path)
+        self.pages.setCurrentIndex(1)
+        self._select_view("overlay")
         self._sync_settings_widgets()
         self.request.emit("open", (p,))
         self._ensure_model()
         self._refresh_objects()
         self._refresh_timeline()
         self.show_frame(0)
+        self.find_edit.setFocus()
         self.statusBar().showMessage(
             f"{Path(p.video_path).name}: {p.info.width}×{p.info.height}, {p.info.n_frames} frames, "
             f"{p.info.fps:.2f} fps" + (" (HDR)" if p.info.is_hdr else ""), 8000)
+
+    # -- drag and drop ------------------------------------------------------------
+
+    def dragEnterEvent(self, e):
+        if e.mimeData().hasUrls() and first_openable(e.mimeData().urls()):
+            e.acceptProposedAction()
+            self.welcome.set_drag_highlight(True)
+        else:
+            e.ignore()
+
+    def dragMoveEvent(self, e):
+        if e.mimeData().hasUrls() and first_openable(e.mimeData().urls()):
+            e.acceptProposedAction()
+
+    def dragLeaveEvent(self, e):
+        self.welcome.set_drag_highlight(False)
+
+    def dropEvent(self, e):
+        self.welcome.set_drag_highlight(False)
+        path = first_openable(e.mimeData().urls()) if e.mimeData().hasUrls() else None
+        if path:
+            e.acceptProposedAction()
+            self.activateWindow()
+            # After the drop finishes: a dialog inside a drop handler can hang the drag.
+            QTimer.singleShot(0, lambda: self.open_path(path))
 
     def _ensure_model(self):
         name = self.project.backend
@@ -385,6 +572,7 @@ class MainWindow(QMainWindow):
                 box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
                 if box.exec() != QMessageBox.Yes:
                     self.statusBar().showMessage("No model: selection and tracking are unavailable")
+                    self._update_guide()
                     return
                 self._start_busy("download", f"Downloading {m.MODEL_NAME} ({m.MODEL_SIZE})…")
                 self.request.emit("download", (name,))
@@ -482,6 +670,11 @@ class MainWindow(QMainWindow):
         self.view_mode = mode
         self.render()
 
+    def _select_view(self, mode: str):
+        """Switch the view and its radio button together."""
+        self.view_buttons[mode].setChecked(True)
+        self.view_mode = mode
+
     def toggle_play(self):
         if self._play_timer.isActive():
             self._play_timer.stop()
@@ -523,6 +716,7 @@ class MainWindow(QMainWindow):
         if current is not None:
             self.objects.setCurrentItem(current)
         self.objects.blockSignals(False)
+        self._update_guide()
 
     def _refresh_timeline(self):
         p = self.project
@@ -546,6 +740,7 @@ class MainWindow(QMainWindow):
         o.keep = it.checkState() == Qt.Checked
         if it.text().strip():
             o.label = it.text().strip()
+        self._update_guide()
         self._refresh_timeline()
         self.render()
 
@@ -587,7 +782,7 @@ class MainWindow(QMainWindow):
     def _on_box(self, x1, y1, x2, y2):
         if not self._can_prompt():
             return
-        if self.similar_button.isChecked():
+        if self.similar_action.isChecked():
             self._start_busy("similar", "Finding look-alikes…")
             self._req("similar", self.frame, (x1, y1, x2, y2))
         else:
@@ -648,9 +843,7 @@ class MainWindow(QMainWindow):
         if self.project.background.mode in ("image", "video", "colour") and not self._bg_ready():
             self._bg_pick()
         if self.view_mode != "result":
-            for b in self.view_group.buttons():
-                if b.text() == "Result":
-                    b.setChecked(True)
+            self._select_view("result")
         self.render()
 
     def _bg_ready(self) -> bool:
@@ -666,11 +859,11 @@ class MainWindow(QMainWindow):
             if c.isValid():
                 b.colour = (c.red(), c.green(), c.blue())
         elif b.mode == "image":
-            p, _ = QFileDialog.getOpenFileName(self, "Background image", "", "Images (*.png *.jpg *.jpeg *.tif *.tiff *.heic)")
+            p, _ = QFileDialog.getOpenFileName(self, "Background image", last_folder(), IMAGE_FILTER)
             if p:
                 b.image_path = p
         elif b.mode == "video":
-            p, _ = QFileDialog.getOpenFileName(self, "Background video", "", VIDEO_FILTER)
+            p, _ = QFileDialog.getOpenFileName(self, "Background video", last_folder(), VIDEO_FILTER)
             if p:
                 b.video_path = p
         self._bg_source = None
@@ -682,28 +875,100 @@ class MainWindow(QMainWindow):
         if not self._can_prompt():
             return
         if not self.project.objects:
-            QMessageBox.information(self, "Track", "Select something first: type a phrase, click or drag a box.")
+            QMessageBox.information(self, "Track", "First say what to keep: type it in the box on "
+                                    "the right and press Find, or click on it in the picture.")
             return
-        self._start_busy("track", "Tracking…", progress=True)
+        self._start_busy("track", "Following what you chose through the video…", progress=True)
         self._req("track")
 
-    def cancel_job(self):
-        if self.busy in ("track", "export"):
-            self.engine.cancel.set()
-            self.statusBar().showMessage("Cancelling…")
-        elif self.new_button.isChecked() or self.similar_button.isChecked():
-            self.new_button.setChecked(False)
-            self.similar_button.setChecked(False)
+    def remove_background(self):
+        """The one button: ask what the video is for, then track and save in one go."""
+        if not self._ready_to_save():
+            return
+        d = SaveDialog(self, self.project)
+        accepted = d.exec() == QDialog.Accepted
+        if d.more:
+            self.export()
+            return
+        if not accepted:
+            return
+        self._bg_source = None
+        self._sync_settings_widgets()
+        self._finish(*d.result_args())
 
     def export(self):
-        if not self._can_prompt():
+        """Every format (File → Save in another format…)."""
+        if not self._ready_to_save():
             return
         d = ExportDialog(self, self.project)
         if d.exec() != QDialog.Accepted:
             return
-        path, fmt = d.result_args()
-        self._start_busy("export", "Exporting…", progress=True)
-        self._req("export", path, fmt)
+        self._finish(*d.result_args())
+
+    def _ready_to_save(self) -> bool:
+        if not self._can_prompt():
+            return False
+        if not any(o.keep for o in self.project.objects.values()):
+            QMessageBox.information(
+                self, "Remove background",
+                "First say what to keep: type it in the box on the right and press Find, or click "
+                "on it in the picture." if not self.project.objects else
+                "Nothing is ticked, so nothing would be kept. Tick what you want to keep.")
+            return False
+        return True
+
+    def _finish(self, path: str, fmt: str):
+        from ..tracking import plan
+
+        self._finish_name = Path(path).name
+        self._finish_tracks = bool(plan(self.project))
+        self._start_busy("finish", "Removing the background…", progress=True)
+        d = QProgressDialog("Getting started…", "Cancel", 0, 0, self)
+        d.setWindowTitle("Removing the background")
+        d.setWindowModality(Qt.WindowModal)
+        d.setMinimumDuration(0)
+        d.setAutoClose(False)
+        d.setAutoReset(False)
+        d.setMinimumWidth(420)
+        d.canceled.connect(self.cancel_job)
+        d.show()
+        self._progress_dialog = d
+        self._req("finish", path, fmt)
+
+    def _close_progress(self):
+        if self._progress_dialog is not None:
+            self._progress_dialog.canceled.disconnect(self.cancel_job)
+            self._progress_dialog.close()
+            self._progress_dialog.deleteLater()
+            self._progress_dialog = None
+
+    def _show_done(self, report):
+        """The saved video: say where it is, and offer to show or play it."""
+        text = f"Your video is saved as\n{report.path}"
+        for w in report.warnings:
+            text += f"\n\n⚠ {w}"
+        if report.audio_error:
+            text += f"\n\n⚠ The sound couldn't be carried over: {report.audio_error}"
+        box = QMessageBox(self)
+        box.setWindowTitle("Done")
+        box.setIcon(QMessageBox.Information)
+        box.setText(text)
+        show = box.addButton(REVEAL, QMessageBox.ActionRole)
+        play = box.addButton("Play it", QMessageBox.ActionRole) if Path(report.path).is_file() else None
+        box.addButton("Close", QMessageBox.AcceptRole)
+        box.exec()
+        if box.clickedButton() is show:
+            reveal(report.path)
+        elif play is not None and box.clickedButton() is play:
+            open_file(report.path)
+
+    def cancel_job(self):
+        if self.busy in ("track", "export", "finish"):
+            self.engine.cancel.set()
+            self.statusBar().showMessage("Cancelling…")
+        elif self.new_button.isChecked() or self.similar_action.isChecked():
+            self.new_button.setChecked(False)
+            self.similar_action.setChecked(False)
 
     def _start_busy(self, op: str, message: str, progress: bool = False):
         self.busy = op
@@ -711,21 +976,26 @@ class MainWindow(QMainWindow):
         self.progress.setVisible(progress)
         self.progress.setRange(0, 0 if not progress else 1)
         self._set_enabled()
+        self._update_guide()
 
     def _end_busy(self):
         self.busy = None
         self.progress.setVisible(False)
         self.eta.setText("")
+        self._close_progress()
         self._set_enabled()
+        self._update_guide()
 
     def _set_enabled(self):
         has = self.project is not None
         idle = self.busy is None
-        for a in (self.a_track, self.a_export, self.a_save):
+        for a in (self.a_track, self.a_export, self.a_save, self.a_remove):
             a.setEnabled(has and idle)
-        self.a_cancel.setEnabled(self.busy in ("track", "export"))
-        for w in (self.find_button, self.find_edit, self.delete_button, self.undo_key_button,
-                  self.merge_button):
+        self.a_open.setEnabled(idle)
+        self.a_open_project.setEnabled(idle)
+        self.a_cancel.setEnabled(self.busy in ("track", "export", "finish"))
+        for w in (self.find_button, self.find_edit, self.delete_button, self.more_objects,
+                  self.remove_button):
             w.setEnabled(has and idle)
 
     # -- engine replies ---------------------------------------------------------------
@@ -745,17 +1015,25 @@ class MainWindow(QMainWindow):
             return
         self._end_busy()
         if op == "load":
-            self.statusBar().showMessage("Model ready. Type a phrase, click, or drag a box.", 6000)
+            self.model_ready = True
+            self._update_guide()
+            self.statusBar().showMessage("Ready.", 4000)
             return
         if op in ("click", "box") and result is not None:
             self.selected = result
             self.new_button.setChecked(False)
         elif op in ("find", "similar"):
             n = len(result)
-            self.statusBar().showMessage(f"Found {n} new object(s)" if n else "Nothing new found", 5000)
-            if result:
+            if n:
+                self.statusBar().showMessage(f"Found {n} new object(s)", 5000)
                 self.selected = result[0]
-            self.similar_button.setChecked(False)
+            elif op == "find":
+                self.statusBar().showMessage(
+                    f"Couldn't find '{self.find_edit.text().strip()}' on this frame. Try another "
+                    "word (person, dog, car…), go to a frame where it's easy to see, or click on it.", 12000)
+            else:
+                self.statusBar().showMessage("No look-alikes found", 5000)
+            self.similar_action.setChecked(False)
         elif op == "delete":
             self.selected = None
         elif op == "merge":
@@ -768,6 +1046,9 @@ class MainWindow(QMainWindow):
                 msg += f"; {len(r.new_objects)} new object(s) found"
             if r.cancelled:
                 msg = "Tracking cancelled; " + msg
+            else:
+                msg += ". Press Play to check it."
+                self._select_view("result")
             self.statusBar().showMessage(msg, 10000)
         elif op == "export":
             r = result
@@ -779,6 +1060,17 @@ class MainWindow(QMainWindow):
             if r.cancelled:
                 text = "Export cancelled.\n\n" + text
             QMessageBox.information(self, "Export", text)
+        elif op == "finish":
+            if result.export is None or result.export.cancelled:
+                self.statusBar().showMessage(
+                    "Cancelled." + (" The saved file is incomplete." if result.export else ""), 8000)
+            else:
+                self._select_view("result")
+                self._refresh_objects()
+                self._refresh_timeline()
+                self.render()
+                self._show_done(result.export)
+                return
         elif op == "save":
             self.statusBar().showMessage(f"Saved {result}", 3000)
         self._refresh_objects()
@@ -787,15 +1079,30 @@ class MainWindow(QMainWindow):
 
     def _on_failed(self, op: str, message: str):
         self._end_busy()
-        QMessageBox.warning(self, "BBG", f"{op} failed:\n{message}")
+        what = {"finish": "Removing the background", "export": "Saving", "track": "Tracking",
+                "download": "Downloading the model", "load": "Loading the model",
+                "login": "Signing in"}.get(op, op.capitalize())
+        QMessageBox.warning(self, "BBG", f"{what} didn't work:\n{message}")
 
     def _on_progress(self, op: str, done: int, total: int, fps: float):
         self.progress.setRange(0, max(1, total))
         self.progress.setValue(done)
+        left = ""
         if fps > 0 and total > done:
+            secs = (total - done) / fps
+            left = f"about {secs / 60:.0f} min left" if secs >= 90 else f"about {secs:.0f} s left"
             self.eta.setText(f"{done}/{total} · {fps:.1f} fps · ~{(total - done) / fps:.0f}s left")
         else:
             self.eta.setText(f"{done}/{total}")
+        d = self._progress_dialog
+        if d is not None:
+            if op == "track":
+                label = "Step 1 of 2: following what you chose through the video"
+            else:
+                label = ("Step 2 of 2: s" if self._finish_tracks else "S") + f"aving {self._finish_name}"
+            d.setLabelText(f"{label}…\n{done} of {total} frames" + (f" · {left}" if left else ""))
+            d.setRange(0, max(1, total))
+            d.setValue(min(done, max(1, total)))
 
     def _on_frame_written(self, idx: int):
         if idx == self.frame:
@@ -821,6 +1128,7 @@ class MainWindow(QMainWindow):
 
     def closeEvent(self, e):
         self.engine.cancel.set()
+        self._close_progress()
         if self.project is not None:
             self.request.emit("save", ())
         self.thread.quit()
