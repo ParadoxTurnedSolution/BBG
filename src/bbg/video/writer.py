@@ -188,6 +188,11 @@ class VideoWriter:
         cc.width, cc.height = info.width, info.height
         cc.pix_fmt = self.spec.pix_fmt
         stream.time_base = tb
+        # The encoder in the source's time base too. Left to derive one from
+        # the frame rate (1/rate), it rounds each frame's pts into it, and
+        # where the rate isn't exact (variable frame rate: phone videos, cut
+        # clips) two frames land on one pts and MP4/MOV refuse the file.
+        cc.time_base = tb
         if "tag" in self.spec.options:
             cc.codec_tag = self.spec.options["tag"]
         if codec.endswith("_videotoolbox"):

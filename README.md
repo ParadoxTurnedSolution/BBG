@@ -381,10 +381,19 @@ Everything below is for developers.
 
 ### Status
 
-The v1 pipeline and GUI are built. It has **not yet run with the real model
-weights** on either platform: that is Phase 0 of [SCOPE.md](SCOPE.md)
-([spike/](spike/README.md)). The screenshot above uses the synthetic test
-backend, not SAM.
+The v1 pipeline and GUI are built. **SAM 3 (the Windows and Linux backend)
+has run with Meta's real weights** on a real clip, on a 4-core CPU with no
+GPU (2026-12-19). The weights came from ModelScope through BBG's own
+download (3.4 GB in 130 s, checksums good). Loading took 13 s, and finding
+"person" on the first frame found both people in 17 s. Tracking 2 people
+ran at about 20 s per frame: CPU-only use is very slow, and GPU speed is
+not measured. The result was clean, including when one person was behind
+the other. That run found two bugs, both fixed: MP4/MOV export failed on
+clips with an uneven frame rate, and deleting an object found by a typed
+phrase didn't stop that phrase being re-detected. **SAM 3.1 on MLX (the
+Mac) has not run with the real weights yet**: that is Phase 0 of
+[SCOPE.md](SCOPE.md) ([spike/](spike/README.md)). The screenshot above uses
+the synthetic test backend, not SAM.
 
 | Part | State | How it was checked |
 |---|---|---|
@@ -393,10 +402,10 @@ backend, not SAM.
 | HEVC with alpha (`hevc_videotoolbox`) | written | **untested**: needs macOS |
 | Tracking: keyframes, nearest-keyframe ownership, partial re-tracking, re-detection of typed phrases, flags, merge | done | tests with the synthetic backend (J > 0.95 against ground truth) |
 | SAM 3.1 backend, macOS (mlx-vlm 0.7.11) | done | `tests/test_sam3_backend.py` (slow; 3 tests, passing) runs mlx-vlm's real SAM 3.1 code with random weights in a shallow, narrow config: phrase detection, clicks with refinement, session start, object order on add, bounded tracker memory, the full tracker loop. **Mask quality and speed: not measured** |
-| SAM 3 backend, Windows and Linux (transformers 5.27.1, PyTorch) | done | `tests/test_sam3_torch_backend.py` (3 tests, in the normal suite) runs transformers' real SAM 3 code with random weights in a small config, the same checks. **Mask quality and speed: not measured**; no GPU tested |
+| SAM 3 backend, Windows and Linux (transformers 5.27.1, PyTorch) | done | `tests/test_sam3_torch_backend.py` (3 tests, in the normal suite) runs transformers' real SAM 3 code with random weights in a small config, the same checks. **Real weights, real clip, CPU: works** (see above); no GPU tested |
 | GUI (PySide6) | done | offscreen tests: welcome screen, dropping a video in, the next-step hints, select, track, view modes, Remove background (tracks then saves in one go), the save dialog's choices, cancelling, macOS file-open events |
 | `install.sh`, `BBG.app` (macOS) | done | shellcheck; bundle and launcher tests with a stubbed `osascript`; install flows run on Linux; the Python download-and-install step run against stubs (good download, wrongly signed download, cancelled password). **Not yet run on a Mac**: whether the menu bar and Dock say "BBG" (rather than "Python"), installing python.org's Python, and opening a video dropped on the Dock icon are untested |
-| SAM 3 download on Windows (ModelScope, resumable, SHA-256 checked, Hugging Face fallback) | done | `tests/test_download.py` against a local web server: a dropped connection resumes, a corrupted file is refused, a missing file isn't retried, the Hugging Face fallback. ModelScope's small files were downloaded and checked; **the 3.4 GB download itself is untested** (its download server is blocked where BBG is built) |
+| SAM 3 download on Windows (ModelScope, resumable, SHA-256 checked, Hugging Face fallback) | done | `tests/test_download.py` against a local web server: a dropped connection resumes, a corrupted file is refused, a missing file isn't retried, the Hugging Face fallback. the real download from ModelScope (all 3.4 GB, every checksum good, 130 s) |
 | Choosing the PyTorch build for the graphics (`windows/gpu.ps1`, `windows/torch_check.py`) | done | `tests/test_gpu.ps1` under Windows PowerShell 5.1 in the Windows CI job: which build for which card and driver (RTX 40 and 50, GTX 10, Titan V, old drivers, cards too old), the driver query compiling, the nvidia-smi fallback with a fake nvidia-smi; `tests/test_torch_device.py`: a card that can't compute is passed over. **Asking a real NVIDIA driver (nvcuda.dll) is untested: no GPU on that machine** |
 | `install.ps1`, shortcuts, Settings > Apps entry, right-click entry, `uninstall.ps1` (Windows) | done | the Windows CI job runs the README's install line on a GitHub Windows machine (CPU PyTorch, no model), checks the shortcuts, Apps entry and right-click entry, starts BBG with `pythonw` and a project and reads its log, updates with the same line, and uninstalls. **No GPU, and no real model, on that machine** |
 | Windows-safe files: non-ASCII paths, briefly locked files | done | `tests/test_fileio.py`, in the Windows CI job |

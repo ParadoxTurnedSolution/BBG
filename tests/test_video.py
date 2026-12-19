@@ -91,3 +91,45 @@ def test_writer_formats(clip, tmp_path, fmt):
         v = c.streams.video[0]
         last = max(f.pts for f in c.decode(v)) * v.time_base
         assert abs(float(last) - 19 / 30) < 0.01
+
+
+def _phone_like_clip(path, n=40):
+    """Mostly 30 fps in a fine time base (1/15360, as phones write), with one
+    long frame at the end: the average rate comes out at 29.5, not 30."""
+    out = av.open(str(path), "w")
+    s = out.add_stream("mpeg4", rate=30)
+    s.codec_context.width, s.codec_context.height, s.codec_context.pix_fmt = 64, 48, "yuv420p"
+    s.time_base = Fraction(1, 15360)
+    s.codec_context.time_base = Fraction(1, 15360)
+    pts = [512 * i for i in range(n - 1)] + [512 * (n - 1) + 300]
+    for i, p in enumerate(pts):
+        f = av.VideoFrame.from_ndarray(np.full((48, 64, 3), (i * 6) % 256, np.uint8), format="rgb24")
+        f.pts, f.time_base = p, Fraction(1, 15360)
+        for pkt in s.encode(f):
+            out.mux(pkt)
+    for pkt in s.encode(None):
+        out.mux(pkt)
+    out.close()
+    return pts
+
+
+@pytest.mark.parametrize("fmt", ["h264", "prores4444", "webm"])
+def test_export_keeps_every_frame_time_of_an_uneven_clip(tmp_path, fmt):
+    """Found with a real clip: encoders left to work in 1/rate rounded two
+    frames onto one time, and MP4/MOV refused the file when it was closed."""
+    src = tmp_path / "phone.mp4"
+    pts = _phone_like_clip(src)
+    spec = FORMATS[fmt]
+    if spec not in available_formats():
+        pytest.skip(f"no {fmt} encoder here")
+    with VideoReader(str(src)) as r:
+        assert r.info.fps != 30  # the uneven rate that triggered it
+        times = [r.time(i) for i in range(r.n_frames)]
+        out = tmp_path / f"out{spec.ext}"
+        with VideoWriter(out, fmt, r.info) as w:
+            for i, frame in r.iter_frames(0, r.n_frames - 1):
+                img = frame if not spec.alpha else np.dstack([frame, np.full(frame.shape[:2], 255, np.uint8)])
+                w.write(img, r.pts(i))
+    with VideoReader(str(out)) as back:
+        assert back.n_frames == len(pts)
+        assert max(abs(back.time(i) - t) for i, t in enumerate(times)) < 0.002
