@@ -24,6 +24,7 @@ class Engine(QObject):
     progress = Signal(str, int, int, float)  # op, done, total, fps
     finished = Signal(str, object)  # op, result
     failed = Signal(str, str)  # op, message
+    needs_login = Signal(str)  # the model download needs a Hugging Face sign-in; model name
     frame_written = Signal(int)
 
     def __init__(self):
@@ -66,10 +67,23 @@ class Engine(QObject):
         self.backend, self.backend_name = be, name
         return name
 
-    def op_download(self, model_id: str):
-        from ..backends.sam3_mlx import download
+    def op_download(self, backend: str):
+        from ..backends import is_access_error, sam3_module
 
-        return download(model_id)
+        m = sam3_module(backend)
+        try:
+            return m.download(m.MODEL_ID)
+        except Exception as e:
+            if is_access_error(e):
+                self.needs_login.emit(m.MODEL_NAME)
+                return None
+            raise
+
+    def op_login(self, token: str):
+        from ..backends import hf_login
+
+        hf_login(token)
+        return True
 
     def _selection(self) -> Selection:
         if self.backend is None:

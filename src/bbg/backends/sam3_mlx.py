@@ -27,6 +27,10 @@ import numpy as np
 from .base import Detection, ObjectResult
 
 MODEL_ID = "mlx-community/sam3.1-bf16"
+MODEL_PAGE = f"https://huggingface.co/{MODEL_ID}"
+MODEL_NAME = "SAM 3.1"
+MODEL_SIZE = "about 1.8 GB"
+GATED = False  # a community conversion; Meta's own checkpoints are gated
 MLX_VLM_VERSION = "0.7.11"
 SAM_LICENSE_URL = "https://github.com/facebookresearch/sam3/blob/main/LICENSE"
 

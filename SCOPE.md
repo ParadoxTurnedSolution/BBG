@@ -20,6 +20,7 @@ On-device video background removal for Apple Silicon Macs with 16 GB of unified 
 | D6 | **Stack for v1: Python + MLX + Qt (PySide6) + PyAV**, the recommendation in §6. | A native SwiftUI rewrite stays a later, optional project. |
 | D7 | **BBG's own code is open source under Apache-2.0** (`LICENSE`). | Only the SAM 3.1 weights, and code derived from SAM 3, carry Meta's terms (§5.2). |
 | D8 | **Limits: up to 4K and up to 10 minutes per clip.** Inputs are phone or camera footage, H.264/HEVC/ProRes, SDR and HDR. | They set the memory budget (§7), the soak test (§11) and the test set (§12). |
+| D9 | **Windows added (2026-12-18), amending D1.** Windows 10/11 on Intel or AMD PCs. | SAM 3 (not 3.1) through transformers on PyTorch, using NVIDIA (CUDA) or Intel Arc (XPU) graphics, else the CPU. A PowerShell installer, Start menu shortcuts and a Settings > Apps entry. The Mac keeps SAM 3.1 on MLX. See README.md. |
 
 ### Assumed
 

@@ -18,6 +18,7 @@ import numpy as np
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+bash_scripts = pytest.mark.skipif(sys.platform == "win32", reason="BBG.app's scripts are bash, for macOS")
 
 
 def test_icns_has_every_size():
@@ -41,6 +42,7 @@ def _make_app(home: Path, dest: Path) -> Path:
     return Path(out.stdout.strip().splitlines()[-1])
 
 
+@bash_scripts
 def test_bundle_structure(tmp_path):
     home = tmp_path / "BBG"
     (home / ".venv" / "bin").mkdir(parents=True)
@@ -63,6 +65,8 @@ def test_bundle_structure(tmp_path):
 
 @pytest.fixture
 def fake(tmp_path):
+    if sys.platform == "win32":
+        pytest.skip("BBG.app's scripts are bash, for macOS")
     """An installed-looking BBG folder with stub python, installer and osascript."""
     home = (tmp_path / "BBG").resolve()
     (home / ".venv" / "bin").mkdir(parents=True)

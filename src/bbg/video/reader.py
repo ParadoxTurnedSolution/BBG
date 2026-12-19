@@ -101,7 +101,7 @@ class VideoReader:
         self._hw = _hwaccel() if hwaccel else None
         self._container = self._open()
         self._stream = self._container.streams.video[0]
-        self._stream.thread_type = "AUTO"
+        self._stream.codec_context.thread_type = "AUTO"
         self._pts, self._keyframe_idx = self._scan()
         if not self._pts:
             raise ValueError(f"{path}: no video frames")

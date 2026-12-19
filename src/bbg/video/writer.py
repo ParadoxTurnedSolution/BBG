@@ -16,6 +16,7 @@ import av
 import cv2
 import numpy as np
 
+from ..fileio import imwrite
 from .reader import VideoInfo
 
 
@@ -183,13 +184,14 @@ class VideoWriter:
         rate = Fraction(info.fps).limit_denominator(100000)
         stream = self._container.add_stream(codec, rate=rate,
                                             options=_encoder_options(codec, self.spec))
-        stream.width, stream.height = info.width, info.height
-        stream.pix_fmt = self.spec.pix_fmt
+        cc = stream.codec_context
+        cc.width, cc.height = info.width, info.height
+        cc.pix_fmt = self.spec.pix_fmt
         stream.time_base = tb
         if "tag" in self.spec.options:
-            stream.codec_tag = self.spec.options["tag"]
+            cc.codec_tag = self.spec.options["tag"]
         if codec.endswith("_videotoolbox"):
-            stream.bit_rate = bitrate or _default_bitrate(info)
+            cc.bit_rate = bitrate or _default_bitrate(info)
         _copy_colour(stream, info)
         self._stream = stream
         if audio and info.has_audio:
@@ -219,7 +221,7 @@ class VideoWriter:
             out = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
         else:
             out = image
-        cv2.imwrite(str(self.path / f"frame_{self._frames:06d}.png"), out,
+        imwrite(self.path / f"frame_{self._frames:06d}.png", out,
                     [cv2.IMWRITE_PNG_COMPRESSION, 3])
         self._frames += 1
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 import time
 from pathlib import Path
 
@@ -28,6 +29,7 @@ from .timeline import Timeline
 from .viewer import Viewer, to_qimage
 
 VIDEO_FILTER = "Video (*.mov *.mp4 *.m4v *.mkv *.avi *.webm);;All files (*)"
+ALT = "⌥ Option" if sys.platform == "darwin" else "Alt"
 
 
 def checkerboard(w: int, h: int, cell: int = 12) -> np.ndarray:
@@ -134,6 +136,7 @@ class MainWindow(QMainWindow):
         self.engine.failed.connect(self._on_failed)
         self.engine.progress.connect(self._on_progress)
         self.engine.frame_written.connect(self._on_frame_written)
+        self.engine.needs_login.connect(self._on_needs_login)
         self.thread.start()
 
         self._build()
@@ -267,7 +270,7 @@ class MainWindow(QMainWindow):
         row2.addWidget(self.undo_key_button)
         ol.addLayout(row2)
         hint = QLabel("Click = add to the selected object (or start one) · "
-                      "⌥/Alt-click = subtract · drag = box")
+                      f"{ALT}-click = subtract · drag = box")
         hint.setWordWrap(True)
         hint.setStyleSheet("color: gray; font-size: 11px")
         ol.addWidget(hint)
@@ -365,16 +368,17 @@ class MainWindow(QMainWindow):
 
     def _ensure_model(self):
         name = self.project.backend
-        if name == "sam3":
-            from ..backends.sam3_mlx import MODEL_ID, SAM_LICENSE_URL, model_cached
+        if name.startswith("sam3"):
+            from ..backends import sam3_module
 
-            if not model_cached(MODEL_ID):
+            m = sam3_module(name)
+            if not m.model_cached(m.MODEL_ID):
                 box = QMessageBox(self)
-                box.setWindowTitle("Download SAM 3.1")
+                box.setWindowTitle(f"Download {m.MODEL_NAME}")
                 box.setTextFormat(Qt.RichText)
                 box.setText(
-                    "BBG uses Meta's <b>SAM 3.1</b> model (about 1.8 GB), downloaded once.<br><br>"
-                    f"Its weights are under the <a href='{SAM_LICENSE_URL}'>SAM License</a>, not BBG's "
+                    f"BBG uses Meta's <b>{m.MODEL_NAME}</b> model ({m.MODEL_SIZE}), downloaded once.<br><br>"
+                    f"Its weights are under the <a href='{m.SAM_LICENSE_URL}'>SAM License</a>, not BBG's "
                     "Apache-2.0 licence. It allows use and redistribution, but forbids military, "
                     "warfare and other trade-controlled uses, and Meta may change its terms.<br><br>"
                     "Accept the SAM License and download?")
@@ -382,11 +386,32 @@ class MainWindow(QMainWindow):
                 if box.exec() != QMessageBox.Yes:
                     self.statusBar().showMessage("No model: selection and tracking are unavailable")
                     return
-                self._start_busy("download", "Downloading SAM 3.1…")
-                self.request.emit("download", (MODEL_ID,))
+                self._start_busy("download", f"Downloading {m.MODEL_NAME} ({m.MODEL_SIZE})…")
+                self.request.emit("download", (name,))
                 return
         self._start_busy("load", "Loading the model…")
         self.request.emit("load", (name,))
+
+    def _on_needs_login(self, model_name: str):
+        """Meta's gated weights: walk the user through a Hugging Face sign-in."""
+        from PySide6.QtWidgets import QInputDialog
+
+        from ..backends import HF_TOKENS_URL, sam3_module
+
+        self._end_busy()
+        m = sam3_module(self.project.backend)
+        token, ok = QInputDialog.getText(
+            self, "Sign in to download the model",
+            f"Meta only lets signed-in Hugging Face users who accepted its terms download {model_name}.\n\n"
+            "1. Make a free account at huggingface.co (or sign in).\n"
+            f"2. Open {m.MODEL_PAGE} and accept the terms. Approval can take a while.\n"
+            f"3. Make an access token (type: Read) at {HF_TOKENS_URL}\n\n"
+            "Paste the token here:", QLineEdit.Password)
+        if not ok or not token.strip():
+            self.statusBar().showMessage("No model: selection and tracking are unavailable")
+            return
+        self._start_busy("login", "Signing in…")
+        self.request.emit("login", (token.strip(),))
 
     def _sync_settings_widgets(self):
         p = self.project
@@ -554,7 +579,7 @@ class MainWindow(QMainWindow):
             return
         obj = None if (self.new_button.isChecked() or self.selected is None) else self.selected
         if obj is None and not positive:
-            self.statusBar().showMessage("⌥/Alt-click subtracts from the selected object: select one first", 4000)
+            self.statusBar().showMessage(f"{ALT}-click subtracts from the selected object: select one first", 4000)
             return
         self._start_busy("click", "Segmenting…")
         self._req("click", self.frame, x, y, positive, obj)
@@ -709,8 +734,14 @@ class MainWindow(QMainWindow):
         if op == "open":
             return
         if op == "download":
+            if result is None:  # waiting for a sign-in (needs_login)
+                return
             self._start_busy("load", "Loading the model…")
             self.request.emit("load", (self.project.backend,))
+            return
+        if op == "login":
+            self._start_busy("download", "Downloading the model…")
+            self.request.emit("download", (self.project.backend,))
             return
         self._end_busy()
         if op == "load":

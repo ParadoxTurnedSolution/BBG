@@ -34,7 +34,7 @@ def test_variable_frame_rate(tmp_path):
     path = tmp_path / "vfr.mp4"
     out = av.open(str(path), "w")
     s = out.add_stream("mpeg4", rate=30)
-    s.width, s.height, s.pix_fmt = 64, 48, "yuv420p"
+    s.codec_context.width, s.codec_context.height, s.codec_context.pix_fmt = 64, 48, "yuv420p"
     pts = [0, 1, 2, 5, 6, 12, 13]  # in 1/30 s: gaps of 3 and 6 frames
     for i, p in enumerate(pts):
         f = av.VideoFrame.from_ndarray(np.full((48, 64, 3), i * 30, np.uint8), format="rgb24")
