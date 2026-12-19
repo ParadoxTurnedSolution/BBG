@@ -9,7 +9,7 @@ import numpy as np
 
 from .fileio import imread
 
-MODES = ("transparent", "colour", "image", "blur", "video")
+MODES = ("transparent", "colour", "image", "blur", "video", "erase")  # erase: remove mode only
 
 
 @dataclass
@@ -95,7 +95,7 @@ class BackgroundSource:
             return bg
         if mode == "image":
             return self._image
-        if mode == "blur":
+        if mode in ("blur", "erase"):  # erase is filled by bbg.erase; a blur stands in elsewhere
             src = _to_u8(source_frame[..., :3])
             sigma = max(1.0, self.s.blur * w)
             small = cv2.resize(src, (max(8, w // 4), max(8, h // 4)), interpolation=cv2.INTER_AREA)

@@ -39,6 +39,8 @@ def _background(s: str):
         return BackgroundSettings("video", video_path=arg)
     if mode == "blur":
         return BackgroundSettings("blur", blur=float(arg) if arg else 0.02)
+    if mode == "erase":  # with --mode remove: filled in from other frames
+        return BackgroundSettings("erase")
     raise argparse.ArgumentTypeError(f"bad background {s!r}")
 
 
@@ -142,6 +144,8 @@ def cmd_export(a) -> int:
         keep = set(a.keep)
         for o in p.objects.values():
             o.keep = o.label in keep or str(o.id) in keep
+    if a.mode:
+        p.mode = a.mode
     p.save()
 
     def show(done, total):
@@ -198,8 +202,9 @@ def cmd_batch(a) -> int:
         bar = f" {done}/{total}" if total else ""
         print(f"\r[{i + 1}/{n}] {name}: {stage}{bar}          ", end="", file=sys.stderr, flush=True)
 
-    items = run_batch(videos, a.phrase, a.format, a.background, be, out_dir=a.out, progress=show,
-                      backend_name=a.backend)
+    background = a.background_given or _background("erase" if a.remove else "blur")
+    items = run_batch(videos, a.phrase, a.format, background, be, out_dir=a.out, progress=show,
+                      backend_name=a.backend, mode="remove" if a.remove else "keep")
     print(file=sys.stderr)
     for it in items:
         print(f"{it.status:14} {Path(it.video).name}" + (f" -> {it.output}" if it.output else "")
@@ -289,6 +294,8 @@ def main(argv: list[str] | None = None) -> int:
                    choices=["prores4444", "hevc_alpha", "png", "matte", "h264", "hevc", "webm", "gif"])
     s.add_argument("--background", type=_background,
                    help="transparent | colour:#RRGGBB | image:PATH | video:PATH | blur[:SIGMA]")
+    s.add_argument("--mode", choices=["keep", "remove"],
+                   help="keep the kept objects (default), or remove them and keep everything else")
     s.add_argument("--shape", choices=["9:16", "1:1", "4:5"],
                    help="crop to this shape, following the kept objects (phones, social media)")
     s.add_argument("--max-mb", type=float, help="keep the file under this many megabytes (H.264, HEVC, WebM)")
@@ -308,10 +315,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--phrase", action="append", required=True, help="what to keep (repeat for more)")
     s.add_argument("--format", default="h264",
                    choices=["prores4444", "hevc_alpha", "png", "matte", "h264", "hevc", "webm"])
-    s.add_argument("--background", type=_background, default=_background("blur"),
-                   help="transparent, colour[:#rrggbb], image:PATH, video:PATH or blur[:sigma] "
-                        "(default blur; MP4 formats need one)")
+    s.add_argument("--background", type=_background, default=None, dest="background_given",
+                   help="transparent, colour[:#rrggbb], image:PATH, video:PATH, blur[:sigma] or erase "
+                        "(default blur, or erase with --remove; MP4 formats need one)")
     s.add_argument("--out", help="folder for the results (default: next to each video)")
+    s.add_argument("--remove", action="store_true",
+                   help="remove what the phrases find and keep everything else (default background: erase)")
     s.add_argument("--backend", default="sam3", choices=["sam3", "sam3-mlx", "sam3-torch", "synthetic"])
     s.add_argument("--model", default=None)
     s.add_argument("--memory-limit-gb", type=float, default=6.0)

@@ -48,8 +48,8 @@ def _shapes(i: int, n: int, w: int, h: int) -> list[tuple[str, np.ndarray]]:
     return out
 
 
-def render(i: int, n: int, size: tuple[int, int], seed: int = 0) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    """Frame i as RGB, and each object's visible ground-truth mask."""
+def background(size: tuple[int, int], seed: int = 0) -> np.ndarray:
+    """The still background behind the objects (float32 RGB): what erasing them should give."""
     w, h = size
     rng = np.random.default_rng(seed)
     base = rng.integers(90, 160, (h // 8 + 1, w // 8 + 1, 1), dtype=np.uint8)
@@ -57,7 +57,13 @@ def render(i: int, n: int, size: tuple[int, int], seed: int = 0) -> tuple[np.nda
     if bg.ndim == 2:
         bg = bg[..., None]
     frame = np.repeat(bg, 3, axis=2).astype(np.float32)
-    frame += np.linspace(-20, 20, w, dtype=np.float32)[None, :, None]
+    return frame + np.linspace(-20, 20, w, dtype=np.float32)[None, :, None]
+
+
+def render(i: int, n: int, size: tuple[int, int], seed: int = 0) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Frame i as RGB, and each object's visible ground-truth mask."""
+    w, h = size
+    frame = background(size, seed)
     visible: dict[str, np.ndarray] = {}
     occupied = np.zeros((h, w), np.float32)
     # Paint back to front: ball, then box over it, then dog.

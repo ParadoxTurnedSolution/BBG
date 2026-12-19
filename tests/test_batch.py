@@ -77,3 +77,22 @@ def test_cli_batch(tmp_path):
     assert r.returncode == 1  # broken.mov failed; the others are done
     statuses = {Path(it["video"]).name: it["status"] for it in json.loads(report.read_text())}
     assert statuses == {"a.mp4": "done", "b.mp4": "done", "broken.mov": "failed"}
+
+
+def test_batch_remove_mode(tmp_path, backend):
+    d = _folder(tmp_path)
+    items = run_batch([d / "a.mp4"], ["ball"], "h264", BackgroundSettings("erase"), backend, mode="remove")
+    assert items[0].status == "done", items[0].message
+    assert Path(items[0].output) == d / "a (objects removed).mp4"
+    assert [p.name for p in videos_in(d)] == ["a.mp4", "b.mp4", "broken.mov"]  # results aren't inputs
+    gif = run_batch([d / "b.mp4"], ["ball"], "gif", BackgroundSettings("transparent"), backend, mode="remove")
+    assert gif[0].status == "done" and gif[0].output.endswith("b (objects removed).gif")
+
+
+def test_cli_batch_remove(tmp_path):
+    d = _folder(tmp_path)
+    r = subprocess.run([sys.executable, "-m", "bbg.cli", "batch", str(d / "a.mp4"), "--phrase", "ball",
+                        "--remove", "--backend", "synthetic"], capture_output=True, text=True, cwd=ROOT,
+                       env={**__import__("os").environ, "PYTHONPATH": str(ROOT / "src")})
+    assert r.returncode == 0, r.stderr
+    assert (d / "a (objects removed).mp4").stat().st_size > 0

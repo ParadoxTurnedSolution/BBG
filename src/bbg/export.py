@@ -95,12 +95,50 @@ def _soft_edges(project: Project, matter, rep: ExportReport):
     return matting.Matter().load()
 
 
-def _apply_soft(matter, frame, alpha):
-    """Soft edges, and the foreground's own colours where they're soft."""
-    from .matting import estimate_foreground
+class _Look:
+    """What a saved frame looks like: the alpha (the picked objects', or in
+    remove mode everything but them) and what goes behind (the background,
+    or in remove mode with "erase", the scene filled in from other frames)."""
 
-    alpha = matter.refine(frame, alpha)
-    return estimate_foreground(frame, alpha), alpha
+    def __init__(self, project: Project, matter, picked: list[int]):
+        self.matter = matter
+        self.remove = project.mode == "remove"
+        self.bg = BackgroundSource(project.background, project.info.size)
+        self.eraser = None
+        if self.remove and project.background.mode == "erase":
+            from .erase import EraseFill
+
+            self.eraser = EraseFill(project, picked)
+
+    def apply(self, frame: np.ndarray, obj_alpha: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """(frame to put in front, its alpha). With soft edges, edge pixels get
+        the foreground's own colours, so the old surroundings don't show as a halo."""
+        a = obj_alpha
+        if self.matter is not None:
+            a = self.matter.refine(frame, a)
+        if self.remove:
+            a = 1.0 - a
+        if self.matter is not None:
+            from .matting import estimate_foreground
+
+            frame = estimate_foreground(frame, a)
+        return frame, a
+
+    def background(self, idx: int, original: np.ndarray) -> np.ndarray | None:
+        if self.eraser is not None:
+            return self.eraser.background(idx, original)
+        return self.bg.frame(idx, original)
+
+    def close(self) -> None:
+        self.bg.close()
+        if self.eraser is not None:
+            self.eraser.close()
+
+
+def _nothing_picked(project: Project, picked: list[int], rep: ExportReport) -> None:
+    if not picked:
+        rep.warnings.append("nothing is picked to remove: the video is unchanged" if project.mode == "remove"
+                            else "no objects are kept: the result is empty")
 
 
 def export(project: Project, out_path: str, fmt: str,
@@ -136,11 +174,10 @@ def export(project: Project, out_path: str, fmt: str,
     pix = "rgb48le" if deep else "rgb24"
     kept = [o.id for o in project.objects.values() if o.keep]
     unions = _UnionCache(project, kept)
-    bg = BackgroundSource(project.background, info.size)
     rep = ExportReport(path=str(out_path), format=fmt)
-    if not kept:
-        rep.warnings.append("no objects are kept: the result is empty")
+    _nothing_picked(project, kept, rep)
     matter = _soft_edges(project, matter, rep)
+    look = _Look(project, matter, kept)
     cancel = cancel or threading.Event()
     t0 = time.perf_counter()
     reader = project.reader()
@@ -167,15 +204,13 @@ def export(project: Project, out_path: str, fmt: str,
                 prev, _ = unions.get(idx - 1)
                 nxt, _ = unions.get(idx + 1)
                 cur = temporal_blend(prev, cur, nxt, s.temporal)
-            alpha = refine_alpha(cur, frame, s)
-            if matter is not None:
-                frame, alpha = _apply_soft(matter, frame, alpha)
+            original = frame
+            frame, alpha = look.apply(frame, refine_alpha(cur, frame, s))
             if fmt == "matte":
                 scale = 65535.0 if deep else 255.0
                 img = np.clip(alpha * scale + 0.5, 0, scale).astype(np.uint16 if deep else np.uint8)
             else:
-                background = bg.frame(idx, frame)
-                img = compose(frame, alpha, background)
+                img = compose(frame, alpha, look.background(idx, original))
                 if spec.alpha and img.shape[2] == 3:
                     full = np.iinfo(img.dtype).max
                     img = np.dstack([img, np.full(img.shape[:2], full, img.dtype)])
@@ -189,7 +224,7 @@ def export(project: Project, out_path: str, fmt: str,
     finally:
         writer.close()
         reader.close()
-        bg.close()
+        look.close()
         rep.seconds = time.perf_counter() - t0
     if rep.untracked_frames:
         rep.warnings.append(f"{rep.untracked_frames} frame(s) have a kept object that is not "
@@ -207,21 +242,18 @@ def _export_photo(project: Project, out_path: str, fmt: str, matter=None) -> Exp
     t0 = time.perf_counter()
     rep = ExportReport(path=str(out_path), format=fmt)
     kept = [o.id for o in project.objects.values() if o.keep]
-    if not kept:
-        rep.warnings.append("no objects are kept: the result is empty")
-    info = project.info
+    _nothing_picked(project, kept, rep)
     with project.reader() as reader:
-        frame = reader.frame(0)
-    alpha = refine_alpha(union([project.cache.get(o, 0) for o in kept], project.work_size), frame,
-                         replace(project.edges, temporal=0.0))
+        original = reader.frame(0)
     matter = _soft_edges(project, matter, rep)
-    if matter is not None:
-        frame, alpha = _apply_soft(matter, frame, alpha)
-    bg = BackgroundSource(project.background, info.size)
+    look = _Look(project, matter, kept)
     try:
-        background = bg.frame(0, frame)
+        frame, alpha = look.apply(original, refine_alpha(
+            union([project.cache.get(o, 0) for o in kept], project.work_size), original,
+            replace(project.edges, temporal=0.0)))
+        background = look.background(0, original)
     finally:
-        bg.close()
+        look.close()
     if background is None:  # see-through
         a8 = np.clip(alpha * 255 + 0.5, 0, 255).astype(np.uint8)
         out = cv2.cvtColor(np.dstack([frame, a8]), cv2.COLOR_RGBA2BGRA)
@@ -249,8 +281,7 @@ def _export_gif(project: Project, out_path: str, start: int, end: int, on_progre
     rep = ExportReport(path=str(out_path), format="gif")
     info = project.info
     kept = [o.id for o in project.objects.values() if o.keep]
-    if not kept:
-        rep.warnings.append("no objects are kept: the result is empty")
+    _nothing_picked(project, kept, rep)
     matter = _soft_edges(project, matter, rep)
     step = max(1, int(round(info.fps / GIF_FPS)))
     wanted = set(range(start, end + 1, step))
@@ -264,7 +295,7 @@ def _export_gif(project: Project, out_path: str, start: int, end: int, on_progre
     scale = min(1.0, GIF_WIDTH / w)
     size = (max(2, int(w * scale)), max(2, int(h * scale)))
     see_through = project.background.mode == "transparent"
-    bg = BackgroundSource(project.background, info.size)
+    look = _Look(project, matter, kept)
     edges = replace(project.edges, temporal=0.0)
     cancel = cancel or threading.Event()
     frames = []
@@ -276,10 +307,10 @@ def _export_gif(project: Project, out_path: str, start: int, end: int, on_progre
                 break
             if idx not in wanted:
                 continue
-            alpha = refine_alpha(union([project.cache.get(o, idx) for o in kept], project.work_size), frame, edges)
-            if matter is not None:
-                frame, alpha = _apply_soft(matter, frame, alpha)
-            background = None if see_through else bg.frame(idx, frame)
+            original = frame
+            frame, alpha = look.apply(frame, refine_alpha(
+                union([project.cache.get(o, idx) for o in kept], project.work_size), frame, edges))
+            background = None if see_through else look.background(idx, original)
             img = frame if see_through else compose(frame, alpha, background)
             if crop is not None:
                 x, y = crop[idx - start]
@@ -300,7 +331,7 @@ def _export_gif(project: Project, out_path: str, start: int, end: int, on_progre
                 on_progress(idx - start + 1, end - start + 1)
     finally:
         reader.close()
-        bg.close()
+        look.close()
     if frames and not rep.cancelled:
         # GIF delays are whole hundredths of a second: spread the rounding so
         # the GIF lasts as long as the clip (70, 70, 60... ms for 15 fps).

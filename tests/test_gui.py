@@ -491,3 +491,58 @@ def test_save_dialog_shape_size_and_gif(app, tmp_path, project):
     assert d.options() == {"shape": "9:16", "max_mb": None} and not d.size.isEnabled()
     d.radios["edit"].setChecked(True)
     assert d.options() == {"shape": None, "max_mb": None} and not d.shape.isEnabled()
+
+
+def test_remove_mode_in_the_window(app, tmp_path, no_dialogs, monkeypatch):
+    import time
+
+    from PySide6.QtWidgets import QDialog
+
+    from bbg.gui.main_window import MainWindow
+    from bbg.gui.simple import SaveDialog
+    from bbg.project import Project
+
+    win, clip = _window(app, tmp_path, n_frames=20)
+    win.load_project(Project.create(tmp_path / "clip.bbg", clip))
+    _wait(app, win)
+    win.mode_remove.setChecked(True)
+    _wait(app, win)
+    assert win.project.mode == "remove" and win.remove_button.text() == "Remove objects…"
+    assert win.find_box.title() == "What do you want to remove?" and "remove" in win.guide.text()
+    assert Project.open(win.project.root).mode == "remove"
+
+    win.find_edit.setText("ball")
+    win._on_find()
+    _wait(app, win)
+    win.project.background.mode = "erase"
+    win._select_view("result")
+    win.render()
+    t0 = time.monotonic()
+    while (win.frame, win._mask_version) not in win._erase_cache and time.monotonic() - t0 < 30:
+        app.processEvents()
+        time.sleep(0.02)
+    assert (win.frame, win._mask_version) in win._erase_cache
+
+    chosen = {}
+
+    def exec_(dialog):
+        chosen["bg"] = dialog.bg.mode
+        chosen["text"] = [c[1] for c in dialog.choices][0]
+        dialog.radios["share"].setChecked(True)
+        dialog.apply()
+        return QDialog.Accepted
+
+    monkeypatch.setattr(SaveDialog, "exec", exec_)
+    done = []
+    monkeypatch.setattr(MainWindow, "_show_done", lambda self, report: done.append(report))
+    win.remove_background()
+    _wait(app, win, timeout=120)
+    assert chosen == {"bg": "erase", "text": "Erased: filled in from the rest of the video"}
+    [rep] = done
+    assert rep.frames == 20 and not rep.warnings and rep.path.endswith(".mp4")
+
+    win.mode_keep.setChecked(True)  # back: erase isn't a keep-mode background
+    _wait(app, win)
+    assert win.project.mode == "keep" and win.project.background.mode == "blur"
+    assert win.remove_button.text() == "Remove background…"
+    win.close()

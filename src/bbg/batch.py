@@ -45,21 +45,24 @@ def videos_in(folder: str | Path) -> list[Path]:
     """The videos directly in a folder (not BBG's own results), sorted by name."""
     out = []
     for p in sorted(Path(folder).iterdir(), key=lambda p: p.name.lower()):
-        if p.is_file() and p.suffix.lower() in VIDEO_EXTS and "(no background" not in p.stem:
+        if p.is_file() and p.suffix.lower() in VIDEO_EXTS and "(no background" not in p.stem \
+                and "(objects removed" not in p.stem:
             out.append(p)
     return out
 
 
-def output_path(video: Path, fmt: str, out_dir: str | Path | None) -> Path:
-    spec = FORMATS[fmt]
+def output_path(video: Path, fmt: str, out_dir: str | Path | None, mode: str = "keep") -> Path:
+    ext = ".gif" if fmt == "gif" else FORMATS[fmt].ext
     folder = Path(out_dir) if out_dir else video.parent
-    name = f"{video.stem} (no background){spec.ext}" if spec.ext else f"{video.stem} (no background)"
-    return unique_path(folder / name)
+    what = "objects removed" if mode == "remove" else "no background"
+    return unique_path(folder / f"{video.stem} ({what}){ext}")
 
 
 def run_batch(videos: list[str | Path], phrases: list[str], fmt: str, background: BackgroundSettings,
               backend, out_dir: str | Path | None = None, progress: BatchProgress | None = None,
-              cancel: threading.Event | None = None, backend_name: str | None = None) -> list[BatchItem]:
+              cancel: threading.Event | None = None, backend_name: str | None = None,
+              mode: str = "keep") -> list[BatchItem]:
+    """mode "keep": keep what the phrases find; "remove": remove it and keep the rest."""
     import time
 
     cancel = cancel or threading.Event()
@@ -85,6 +88,7 @@ def run_batch(videos: list[str | Path], phrases: list[str], fmt: str, background
             if backend_name:
                 p.backend = backend_name
             p.background = replace(background)
+            p.mode = mode
             check_format(p, fmt)
             if not p.objects:
                 sel = Selection(p, backend)
@@ -111,7 +115,7 @@ def run_batch(videos: list[str | Path], phrases: list[str], fmt: str, background
                 p.save()
                 continue
             p.save()
-            out = output_path(video, fmt, out_dir)
+            out = output_path(video, fmt, out_dir, mode)
             rep = export(p, str(out), fmt, cancel=cancel,
                          on_progress=lambda d, t: report("saving", d, t))
             item.output = str(out)

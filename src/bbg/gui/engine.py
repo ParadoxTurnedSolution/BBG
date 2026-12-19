@@ -50,6 +50,7 @@ class Engine(QObject):
         self.sel: Selection | None = None
         self.cancel = threading.Event()
         self.matter = None  # bbg.matting.Matter, loaded when soft edges are first used
+        self._eraser = None  # (key, bbg.erase.EraseFill) for the window's preview
 
     @Slot(str, object)
     def handle(self, op: str, args) -> None:
@@ -200,6 +201,19 @@ class Engine(QObject):
         soft = m.refine(rgb, alpha)
         return frame, version, soft, estimate_foreground(rgb, soft)
 
+    def op_erase_preview(self, frame: int, version: int, rgb):
+        """The frame on screen with the removed objects erased, at preview size."""
+        from ..erase import EraseFill
+
+        p = self.project
+        picked = [o.id for o in p.objects.values() if o.keep]
+        key = (id(p), version, tuple(picked))
+        if self._eraser is None or self._eraser[0] != key:
+            if self._eraser is not None:
+                self._eraser[1].close()
+            self._eraser = (key, EraseFill(p, picked, window=20, step=4, long_side=max(p.work_size)))
+        return frame, version, self._eraser[1].background(frame, rgb)
+
     def op_save(self):
         self.project.save()
         return str(self.project.root)
@@ -223,7 +237,8 @@ class Engine(QObject):
         self.project.save()
         return FinishReport(tracked, self._export(path, fmt, shape, max_mb))
 
-    def op_batch(self, name: str, videos, phrases, fmt: str, background, out_dir, download: bool):
+    def op_batch(self, name: str, videos, phrases, fmt: str, background, out_dir, download: bool,
+                 mode: str = "keep"):
         """A folder of videos (bbg.batch), with the model this window uses."""
         from ..batch import run_batch
 
@@ -237,7 +252,7 @@ class Engine(QObject):
                 0, n, "", "downloading the model", d >> 20, max(1, t >> 20)))
         self.op_load(name)
         return run_batch(videos, phrases, fmt, background, self.backend, out_dir,
-                         progress=self.batch_progress.emit, cancel=self.cancel, backend_name=name)
+                         progress=self.batch_progress.emit, cancel=self.cancel, backend_name=name, mode=mode)
 
     def _track(self) -> TrackReport:
         if self.backend is None:

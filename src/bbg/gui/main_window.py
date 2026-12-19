@@ -174,6 +174,9 @@ class MainWindow(QMainWindow):
         self._matte_cache: dict = {}
         self._matte_pending = False
         self._matte_next = None
+        self._erase_cache: dict = {}
+        self._erase_pending = False
+        self._erase_next = None
         self._history_message = ""
 
         self.engine = Engine()
@@ -328,7 +331,24 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(panel)
         lay.setContentsMargins(4, 0, 0, 0)
 
+        # Keep what's picked (remove the background), or remove what's picked (keep the rest).
+        mode_row = QHBoxLayout()
+        self.mode_group = QButtonGroup(self)
+        self.mode_keep = QRadioButton("Keep what I pick")
+        self.mode_keep.setToolTip("Keep the objects you pick; the background goes")
+        self.mode_remove = QRadioButton("Remove what I pick")
+        self.mode_remove.setToolTip("Remove the objects you pick; everything else stays")
+        self.mode_keep.setChecked(True)
+        for rb in (self.mode_keep, self.mode_remove):
+            rb.setStyleSheet("font-weight: bold")
+            self.mode_group.addButton(rb)
+            mode_row.addWidget(rb)
+        mode_row.addStretch(1)
+        self.mode_remove.toggled.connect(self._mode_changed)
+        lay.addLayout(mode_row)
+
         find_box = QGroupBox("What do you want to keep?")
+        self.find_box = find_box
         fl = QHBoxLayout(find_box)
         self.find_edit = QLineEdit()
         self.find_edit.setPlaceholderText("Type it here: person, dog, red car…")
@@ -340,6 +360,7 @@ class MainWindow(QMainWindow):
         lay.addWidget(find_box)
 
         obj_box = QGroupBox("Kept objects (untick to drop one)")
+        self.obj_box = obj_box
         ol = QVBoxLayout(obj_box)
         self.objects = QListWidget()
         self.objects.itemChanged.connect(self._on_item_changed)
@@ -495,10 +516,15 @@ class MainWindow(QMainWindow):
             text = ("BBG needs its model to find things. Open the video again "
                     "(File → Open video…) to download it.")
         elif not p.objects:
-            text = ("<b>Step 1 of 2: what do you want to keep?</b> Type it in the box on the right "
+            verb = "remove" if p.mode == "remove" else "keep"
+            text = (f"<b>Step 1 of 2: what do you want to {verb}?</b> Type it in the box on the right "
                     "(for example <i>person</i>) and press Find, or click on it in the picture.")
         elif not any(o.keep for o in p.objects.values()):
-            text = "Tick at least one object on the right to keep it."
+            text = f"Tick at least one object on the right to {'remove' if p.mode == 'remove' else 'keep'} it."
+        elif p.mode == "remove":
+            text = ("<b>Step 2 of 2:</b> the coloured parts will be removed; everything else stays. Click to "
+                    f"add a missed bit, {ALT}-click to take a bit away. When it looks right, press "
+                    "<b>Remove objects…</b> (bottom right).")
         else:
             text = ("<b>Step 2 of 2:</b> the coloured parts are kept. Click to add a missed bit, "
                     f"{ALT}-click to take a bit away. When it looks right, press "
@@ -584,6 +610,10 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentIndex(1)
         self._select_view("overlay")
         self._sync_settings_widgets()
+        self.mode_remove.blockSignals(True)
+        (self.mode_remove if p.mode == "remove" else self.mode_keep).setChecked(True)
+        self.mode_remove.blockSignals(False)
+        self._mode_words()
         self.request.emit("open", (p,))
         self._ensure_model()
         self._refresh_objects()
@@ -728,8 +758,18 @@ class MainWindow(QMainWindow):
                 alpha, rgb = hit
             else:
                 self._request_matte(f, rgb, alpha)
+        remove = p.mode == "remove"
+        original = self._rgb
+        if remove:
+            alpha = 1.0 - alpha
         if self.view_mode == "matte":
             return (alpha * 255).astype(np.uint8)
+        if remove and p.background.mode == "erase":
+            hit = self._erase_cache.get((f, self._mask_version))
+            if hit is None:
+                self._request_erase(f, original)
+            else:
+                return compose(rgb, alpha, hit)
         if self._bg_source is None:
             try:
                 self._bg_source = BackgroundSource(p.background, p.work_size)
@@ -930,12 +970,66 @@ class MainWindow(QMainWindow):
         self._masks_changed()
         self.render()
 
+    # -- keep or remove -----------------------------------------------------------------
+
+    def _mode_changed(self, remove: bool) -> None:
+        if self.project is None:
+            return
+        if self.busy is not None:  # not while a job runs: put the switch back
+            self.mode_remove.blockSignals(True)
+            (self.mode_remove if self.project.mode == "remove" else self.mode_keep).setChecked(True)
+            self.mode_remove.blockSignals(False)
+            self.statusBar().showMessage(f"Busy ({self.busy}): wait or cancel", 3000)
+            return
+        self.project.mode = "remove" if remove else "keep"
+        if not remove and self.project.background.mode == "erase":
+            self.project.background.mode = "blur"
+        self._bg_source = None
+        self._mode_words()
+        self._masks_changed()
+        self._sync_settings_widgets()
+        self.render()
+        self._req("save")
+
+    def _mode_words(self) -> None:
+        remove = self.project is not None and self.project.mode == "remove"
+        self.find_box.setTitle("What do you want to remove?" if remove else "What do you want to keep?")
+        self.obj_box.setTitle("Objects to remove (untick to leave one in)" if remove
+                              else "Kept objects (untick to drop one)")
+        label = "Remove objects…" if remove else "Remove background…"
+        self.remove_button.setText(label)
+        self.a_remove.setText(label)
+        self._update_guide()
+
+    def _request_erase(self, frame: int, rgb) -> None:
+        job = (frame, self._mask_version, rgb.copy())
+        if self._erase_pending:
+            self._erase_next = job
+            return
+        self._erase_pending = True
+        self.request.emit("erase_preview", job)
+
+    def _on_erase_preview(self, result) -> None:
+        frame, version, bg = result
+        self._erase_pending = False
+        if bg is not None and version == self._mask_version:
+            self._erase_cache[(frame, version)] = bg
+            while len(self._erase_cache) > 24:
+                self._erase_cache.pop(next(iter(self._erase_cache)))
+        nxt, self._erase_next = self._erase_next, None
+        if nxt is not None and nxt[1] == self._mask_version and (nxt[0], nxt[1]) not in self._erase_cache:
+            self._erase_pending = True
+            self.request.emit("erase_preview", nxt)
+        if frame == self.frame:
+            self.render()
+
     # -- soft edges ------------------------------------------------------------------
 
     def _masks_changed(self) -> None:
         """What's kept, or how its edges look, changed: earlier soft-edge previews are stale."""
         self._mask_version += 1
         self._matte_cache.clear()
+        self._erase_cache.clear()
 
     def _hair_toggled(self, on: bool) -> None:
         from .. import matting
@@ -1366,6 +1460,7 @@ class MainWindow(QMainWindow):
         if d.exec() != QDialog.Accepted:
             return
         videos, phrases, fmt, background, out_dir = d.result_args()
+        mode = d.mode()
         name = self._backend_name()
         download = False
         if name.startswith("sam3"):
@@ -1388,7 +1483,8 @@ class MainWindow(QMainWindow):
         pd.canceled.connect(self.cancel_job)
         pd.show()
         self._progress_dialog = pd
-        self.request.emit("batch", (name, [str(v) for v in videos], phrases, fmt, background, out_dir, download))
+        self.request.emit("batch", (name, [str(v) for v in videos], phrases, fmt, background, out_dir, download,
+                                    mode))
 
     def _on_batch_progress(self, i: int, n: int, name: str, stage: str, done: int, total: int):
         d = self._progress_dialog
@@ -1467,6 +1563,9 @@ class MainWindow(QMainWindow):
             return
         if op == "matte_preview":  # not a job either
             self._on_matte_preview(result)
+            return
+        if op == "erase_preview":
+            self._on_erase_preview(result)
             return
         if op == "matting_download":
             self._end_busy()
@@ -1580,6 +1679,10 @@ class MainWindow(QMainWindow):
         self.render()
 
     def _on_failed(self, op: str, message: str):
+        if op == "erase_preview":
+            self._erase_pending = False
+            self.statusBar().showMessage(f"Erase preview failed: {message}", 8000)
+            return
         if op == "matte_preview":  # the preview stays as it was; the log has the details
             self._matte_pending = False
             self.statusBar().showMessage(f"Soft-edge preview failed: {message}", 8000)
