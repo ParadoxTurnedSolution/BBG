@@ -51,19 +51,23 @@ if (-not $done) {  # BBG's Python is broken: remove them directly
 }
 Write-Host "  OK  Removed BBG from the Start menu, the Desktop and Settings > Apps" -ForegroundColor Green
 
-# The model (several GB), only if asked.
+# The model (several GB), only if asked: BBG's own copy (from ModelScope),
+# and Hugging Face's, if it came from there.
+$data = Join-Path $env:LOCALAPPDATA 'BBG'
 $hub = if ($env:HF_HOME) { Join-Path $env:HF_HOME 'hub' } else { Join-Path $env:USERPROFILE '.cache\huggingface\hub' }
-$model = Join-Path $hub 'models--facebook--sam3'
-if ((Test-Path $model) -and -not $Quiet) {
+$models = @((Join-Path $data 'models'), (Join-Path $hub 'models--facebook--sam3')) | Where-Object { Test-Path $_ }
+if ($models -and -not $Quiet) {
     $answer = Read-Host "Also delete the downloaded SAM 3 model (about 3.4 GB)? [y/N]"
     if ($answer -match '^[yY]') {
-        Remove-Item -Recurse -Force $model -ErrorAction SilentlyContinue
+        foreach ($m in $models) { Remove-Item -Recurse -Force $m -ErrorAction SilentlyContinue }
         Write-Host "  OK  Deleted the model" -ForegroundColor Green
     }
 }
 
-# The log.
-Remove-Item -Recurse -Force (Join-Path $env:LOCALAPPDATA 'BBG') -ErrorAction SilentlyContinue
+# The log and BBG's settings; BBG's data folder too, unless the model is kept in it.
+Remove-Item -Recurse -Force (Join-Path $data 'Logs') -ErrorAction SilentlyContinue
+Remove-Item -Recurse -Force 'HKCU:\Software\BBG' -ErrorAction SilentlyContinue
+if (-not (Test-Path (Join-Path $data 'models'))) { Remove-Item -Recurse -Force $data -ErrorAction SilentlyContinue }
 
 # BBG's folder. This script runs from inside it, so step out first; anything
 # Windows still holds open is deleted once this window has closed.

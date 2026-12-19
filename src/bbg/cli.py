@@ -15,6 +15,7 @@ import argparse
 import json
 import sys
 import threading
+import time
 from pathlib import Path
 
 
@@ -197,15 +198,29 @@ def cmd_download(a) -> int:
           "trade-controlled purposes, and Meta may change its terms.", file=sys.stderr)
     if not a.yes and input("Accept and download? [y/N] ").strip().lower() != "y":
         return 1
+    shown = [0.0]
+
+    def prog(done: int, total: int):
+        now = time.perf_counter()
+        if now - shown[0] >= 0.5 or done >= total:
+            shown[0] = now
+            mb = 1 << 20
+            print(f"\r  {done // mb:,} of {total // mb:,} MB ({100 * done / max(1, total):.0f}%)   ",
+                  end="", file=sys.stderr, flush=True)
+
     for attempt in range(3):
         try:
-            print(m.download(model_id))
+            path = m.download(model_id, progress=prog)
+            print(file=sys.stderr)
+            print(path)
             return 0
         except Exception as e:
             if not is_access_error(e) or attempt == 2:
                 raise RuntimeError(f"the download failed: {e}") from e
         import getpass
 
+        if hasattr(m, "MODELSCOPE_PAGE"):
+            print("\nBBG couldn't download it from ModelScope, so it's trying Hugging Face.", file=sys.stderr)
         print(f"\nMeta only lets signed-in Hugging Face users who accepted its terms download {m.MODEL_NAME}:\n"
               "  1. Make a free account at https://huggingface.co (or sign in).\n"
               f"  2. Open {m.MODEL_PAGE} and accept the terms (approval can take a while).\n"

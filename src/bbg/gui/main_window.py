@@ -427,7 +427,10 @@ class MainWindow(QMainWindow):
         p = self.project
         if p is None:
             return
-        if self.busy in ("download", "load", "login"):
+        if self.busy == "download":
+            text = ("Downloading the model BBG uses to recognise things (only this once). "
+                    "The bar at the bottom right shows how long is left.")
+        elif self.busy in ("load", "login"):
             text = "Getting BBG ready… The first time, this takes a few minutes."
         elif not self.model_ready and not p.backend == "synthetic" and self.busy is None and not p.objects:
             text = ("BBG needs its model to find things. Open the video again "
@@ -574,7 +577,7 @@ class MainWindow(QMainWindow):
                     self.statusBar().showMessage("No model: selection and tracking are unavailable")
                     self._update_guide()
                     return
-                self._start_busy("download", f"Downloading {m.MODEL_NAME} ({m.MODEL_SIZE})…")
+                self._start_busy("download", f"Downloading {m.MODEL_NAME} ({m.MODEL_SIZE})…", progress=True)
                 self.request.emit("download", (name,))
                 return
         self._start_busy("load", "Loading the model…")
@@ -588,9 +591,11 @@ class MainWindow(QMainWindow):
 
         self._end_busy()
         m = sam3_module(self.project.backend)
+        first = ("BBG couldn't download it from ModelScope (see the log), so it's trying Hugging Face.\n"
+                 if hasattr(m, "MODELSCOPE_PAGE") else "")
         token, ok = QInputDialog.getText(
             self, "Sign in to download the model",
-            f"Meta only lets signed-in Hugging Face users who accepted its terms download {model_name}.\n\n"
+            first + f"Meta only lets signed-in Hugging Face users who accepted its terms download {model_name}.\n\n"
             "1. Make a free account at huggingface.co (or sign in).\n"
             f"2. Open {m.MODEL_PAGE} and accept the terms. Approval can take a while.\n"
             f"3. Make an access token (type: Read) at {HF_TOKENS_URL}\n\n"
@@ -1010,7 +1015,7 @@ class MainWindow(QMainWindow):
             self.request.emit("load", (self.project.backend,))
             return
         if op == "login":
-            self._start_busy("download", "Downloading the model…")
+            self._start_busy("download", "Downloading the model…", progress=True)
             self.request.emit("download", (self.project.backend,))
             return
         self._end_busy()
@@ -1087,6 +1092,14 @@ class MainWindow(QMainWindow):
     def _on_progress(self, op: str, done: int, total: int, fps: float):
         self.progress.setRange(0, max(1, total))
         self.progress.setValue(done)
+        if op == "download":  # done and total in MB, fps in MB/s
+            text = f"{done:,} of {total:,} MB"
+            if fps > 0 and total > done:
+                secs = (total - done) / fps
+                text += f" · {fps:.0f} MB/s · about {secs / 60:.0f} min left" if secs >= 90 else \
+                    f" · {fps:.0f} MB/s · about {secs:.0f} s left"
+            self.eta.setText(text)
+            return
         left = ""
         if fps > 0 and total > done:
             secs = (total - done) / fps

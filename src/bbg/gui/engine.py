@@ -85,8 +85,21 @@ class Engine(QObject):
         from ..backends import is_access_error, sam3_module
 
         m = sam3_module(backend)
+        t0, start, last = time.perf_counter(), [None], [0.0]
+
+        def prog(done: int, total: int):  # in MB, a few times a second
+            now = time.perf_counter()
+            if start[0] is None:
+                start[0] = done  # a resumed download: count speed from here
+            if now - last[0] < 0.25 and done < total:
+                return
+            last[0] = now
+            mb = 1 << 20
+            speed = (done - start[0]) / mb / (now - t0) if now > t0 else 0.0
+            self.progress.emit("download", done // mb, max(1, total // mb), speed)
+
         try:
-            return m.download(m.MODEL_ID)
+            return m.download(m.MODEL_ID, progress=prog)
         except Exception as e:
             if is_access_error(e):
                 self.needs_login.emit(m.MODEL_NAME)
