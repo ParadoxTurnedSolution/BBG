@@ -100,14 +100,16 @@ find_python() {
 # Python from python.org: the official installer, checked to be signed by
 # the Python Software Foundation before it runs. Installing it needs an
 # administrator's password, which macOS asks for in its usual window.
-PY_VERSION="3.12.10"
+# (Checked 2026-12-19: this file exists, about 75 MB, signed by PSF_SIGNER,
+# and every library BBG needs has a ready-made Apple Silicon wheel for it.)
+PY_VERSION="3.14.11"
 PY_PKG_URL="https://www.python.org/ftp/python/$PY_VERSION/python-$PY_VERSION-macos11.pkg"
 PSF_SIGNER="Developer ID Installer: Python Software Foundation (BMM5U3QVKW)"
 install_python() {
   local dir pkg
   dir="$(mktemp -d)"
   pkg="$dir/python-$PY_VERSION.pkg"
-  echo "  Python isn't installed, so BBG is installing it: downloading Python $PY_VERSION from python.org…"
+  echo "  Python isn't installed, so BBG is installing it: downloading Python $PY_VERSION from python.org (75 MB)…"
   curl -fL --progress-bar --retry 3 -o "$pkg" "$PY_PKG_URL" ||
     fail "Python couldn't be downloaded." "Check the internet connection and run the same command again."
   local sig
