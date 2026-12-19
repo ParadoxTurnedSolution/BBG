@@ -31,6 +31,8 @@ Hugging Face: downloading needs an account that has accepted the terms.
 
 from __future__ import annotations
 
+import functools
+import sys
 from dataclasses import dataclass, field
 
 import cv2
@@ -47,15 +49,27 @@ TRANSFORMERS_VERSION = "5.27.1"
 SAM_LICENSE_URL = "https://github.com/facebookresearch/sam3/blob/main/LICENSE"
 
 
+@functools.lru_cache(maxsize=1)
 def pick_device() -> str:
-    """The best device PyTorch can use here: NVIDIA, then Intel, then the CPU."""
+    """The best device PyTorch can compute on here: NVIDIA, then Intel, then the CPU.
+
+    A card can be "available" yet unable to run this PyTorch build's code
+    (one made for newer or older cards), so each is tried with a small sum.
+    """
     import torch
 
+    candidates = []
     if torch.cuda.is_available():
-        return "cuda"
+        candidates.append("cuda")
     xpu = getattr(torch, "xpu", None)
     if xpu is not None and xpu.is_available():
-        return "xpu"
+        candidates.append("xpu")
+    for device in candidates:
+        try:
+            if (torch.ones(64, device=device) * 2).sum().item() == 128:
+                return device
+        except Exception as e:
+            print(f"BBG: {device} is there but can't compute ({e}); trying the next device", file=sys.stderr)
     return "cpu"
 
 

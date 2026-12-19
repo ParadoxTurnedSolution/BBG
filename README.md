@@ -360,7 +360,9 @@ Your videos and the `.bbg` folders next to them are left alone.
 | **"This PC has an ARM processor"** | BBG can't run on ARM (Snapdragon) PCs yet |
 | **"Python 3.11 or newer isn't installed, and it couldn't be installed automatically"** | Follow the three steps it shows. On the Python installer's first screen, tick **Add python.exe to PATH** |
 | **"The NVIDIA driver is too old"** | Update it (the NVIDIA App, or [nvidia.com/drivers](https://www.nvidia.com/drivers)), then paste the install line again |
-| **"No graphics PyTorch can use were found"** | BBG still works, on the processor, but slowly. Nothing to fix |
+| **"This PC has NVIDIA graphics, but its driver didn't answer"**, or **"PyTorch can't compute on the graphics"** | Install the latest driver (the NVIDIA App, or [nvidia.com/drivers](https://www.nvidia.com/drivers)) and restart the PC, then paste the install line again. If it says the same, send the installer's messages to whoever looks after BBG |
+| **"… is too old for today's PyTorch"** | The graphics card is older than PyTorch supports (before 2014). BBG works on the processor, but slowly |
+| **"No graphics PyTorch can use were found"** | This PC has no NVIDIA or Intel Arc graphics. BBG still works, on the processor, but slowly. Nothing to fix |
 | **"BBG is open. Close it"** | Close BBG, then paste the install line again |
 | **"Only … GB free"** | Free some space (empty the Recycle Bin, remove large files), then paste the line again |
 | **"Something went wrong"** while installing | Usually the internet connection. Paste the same line again |
@@ -402,6 +404,7 @@ backend, not SAM.
 | SAM 3 backend, Windows and Linux (transformers 5.27.1, PyTorch) | done | `tests/test_sam3_torch_backend.py` (3 tests, in the normal suite) runs transformers' real SAM 3 code with random weights in a small config, the same checks. **Mask quality and speed: not measured**; no GPU tested |
 | GUI (PySide6) | done | offscreen tests: welcome screen, dropping a video in, the next-step hints, select, track, view modes, Remove background (tracks then saves in one go), the save dialog's choices, cancelling, macOS file-open events |
 | `install.sh`, `BBG.app` (macOS) | done | shellcheck; bundle and launcher tests with a stubbed `osascript`; install flows run on Linux; the Python download-and-install step run against stubs (good download, wrongly signed download, cancelled password). **Not yet run on a Mac**: whether the menu bar and Dock say "BBG" (rather than "Python"), installing python.org's Python, and opening a video dropped on the Dock icon are untested |
+| Choosing the PyTorch build for the graphics (`windows/gpu.ps1`, `windows/torch_check.py`) | done | `tests/test_gpu.ps1` under Windows PowerShell 5.1 in the Windows CI job: which build for which card and driver (RTX 40 and 50, GTX 10, Titan V, old drivers, cards too old), the driver query compiling, the nvidia-smi fallback with a fake nvidia-smi; `tests/test_torch_device.py`: a card that can't compute is passed over. **Asking a real NVIDIA driver (nvcuda.dll) is untested: no GPU on that machine** |
 | `install.ps1`, shortcuts, Settings > Apps entry, right-click entry, `uninstall.ps1` (Windows) | done | the Windows CI job runs the README's install line on a GitHub Windows machine (CPU PyTorch, no model), checks the shortcuts, Apps entry and right-click entry, starts BBG with `pythonw` and a project and reads its log, updates with the same line, and uninstalls. **No GPU, and no real model, on that machine** |
 | Windows-safe files: non-ASCII paths, briefly locked files | done | `tests/test_fileio.py`, in the Windows CI job |
 | Phase 0 spike harness | done | dry run with the synthetic backend |

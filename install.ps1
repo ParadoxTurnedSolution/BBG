@@ -87,34 +87,37 @@ if ($checkPc) {
 }
 
 # Which PyTorch build suits the graphics: NVIDIA (CUDA), Intel Arc (XPU) or CPU.
+# windows\gpu.ps1 asks the NVIDIA driver itself.
+. (Join-Path $PSScriptRoot 'windows\gpu.ps1')
 function Get-TorchBuilds {
     if ($env:BBG_TORCH) { return @{ builds = @($env:BBG_TORCH); what = "set by BBG_TORCH" } }
-    $smi = Get-Command nvidia-smi -ErrorAction SilentlyContinue
-    if ($smi) {
-        $report = Capture $smi.Source @()
-        $gpu = (Capture $smi.Source @('--query-gpu=name', '--format=csv,noheader')) -split "`n" | Select-Object -First 1
-        if ($report -match 'CUDA Version:\s*([0-9]+)\.([0-9]+)') {
-            $driverCuda = [int]$Matches[1] * 10 + [int]$Matches[2]
-            # CUDA builds of PyTorch, in order of the newest PyTorch each has for Windows
-            # (checked 2026-12-19: cu132 2.16, cu130 2.14, cu126 2.14, cu128 2.11; cu129
-            # stopped at 2.9). The driver must support the build's CUDA version.
-            $builds = @('cu132', 'cu130', 'cu126', 'cu128') | Where-Object { [int]$_.Substring(2) -le $driverCuda }
-            if ($builds) { return @{ builds = @($builds) + 'cpu'; what = "NVIDIA $gpu" } }
-            Warn "The NVIDIA driver is too old for PyTorch (it supports CUDA $($Matches[1]).$($Matches[2]))."
-            Warn "Update it from nvidia.com/drivers, then run this again. Until then BBG uses the CPU (slow)."
-            return @{ builds = @('cpu'); what = "CPU (NVIDIA driver too old)" }
-        }
-    }
     $names = @((Get-CimInstance Win32_VideoController).Name) -join ', '
+    $gpu = Get-NvidiaGpu
+    if ($gpu) {
+        $builds = @(Select-CudaBuilds $gpu)
+        if ($builds) { return @{ builds = $builds + 'cpu'; what = $gpu.name } }
+        if (@(Select-CudaBuilds $gpu -IgnoreCard)) {
+            Warn "$($gpu.name) is too old for today's PyTorch, so BBG will use the CPU (slow)."
+            return @{ builds = @('cpu'); what = "CPU ($($gpu.name) is too old)" }
+        }
+        Warn "The NVIDIA driver is too old for PyTorch (it supports CUDA $(Format-Cuda $gpu.cuda))."
+        Warn "Update it from nvidia.com/drivers, then run this again. Until then BBG uses the CPU (slow)."
+        return @{ builds = @('cpu'); what = "CPU (NVIDIA driver too old)" }
+    }
+    if ($names -match 'NVIDIA') {
+        Warn "This PC has NVIDIA graphics, but its driver didn't answer, so BBG will use the CPU (slow)."
+        Warn "Install the latest driver from nvidia.com/drivers, then run this again."
+        return @{ builds = @('cpu'); what = "CPU (the NVIDIA driver didn't answer)" }
+    }
     if ($names -match 'Intel.*Arc') { return @{ builds = @('xpu', 'cpu'); what = $names } }
     return @{ builds = @('cpu'); what = "CPU ($names)" }
 }
 
 $torch = Get-TorchBuilds
-if ($torch.builds[0] -eq 'cpu') {
+if ($torch.builds[0] -eq 'cpu' -and $torch.what -like 'CPU (*' -and $torch.what -notmatch 'NVIDIA') {
     Warn "No graphics PyTorch can use were found ($($torch.what)): BBG will use the CPU."
     Warn "It works, but slowly. An NVIDIA graphics card, or Intel Arc graphics, makes it much faster."
-} else {
+} elseif ($torch.builds[0] -ne 'cpu') {
     Ok "Graphics: $($torch.what)"
 }
 
@@ -212,8 +215,19 @@ if ((Test-Path "$here\.venv") -and (-not (Test-Path $venvPy) -or ((Get-Content $
 if (-not (Test-Path $venvPy)) { Run $python @('-m', 'venv', "$here\.venv") }
 Run $venvPy @('-m', 'pip', 'install', '--upgrade', '--quiet', 'pip')
 
+# Each build in turn, until one computes on the graphics (windows\torch_check.py
+# does a small sum there). A build already installed is replaced first if it
+# is a different one: pip alone keeps, say, 2.16.0 (CPU) over 2.14.1+cu130.
 $installed = $null
+$device = 'cpu: not checked'
 foreach ($build in $torch.builds) {
+    if ($build -eq 'cpu' -and $installed) { break }  # a CUDA build runs on the CPU too
+    $have = Capture $venvPy @('-c', 'import torch; print(torch.__version__)')
+    $same = if ($build -eq 'cpu') { $have -match '^[0-9.]+(\+cpu)?$' } else { $have -like "*+$build" }
+    if ($have -and -not $same) {
+        Write-Host "  Replacing PyTorch $have..."
+        Run $venvPy @('-m', 'pip', 'uninstall', '--yes', '--quiet', 'torch', 'torchvision')
+    }
     Write-Host "  Installing PyTorch ($build)..."
     $pipArgs = @('-m', 'pip', 'install', '--upgrade', 'torch', 'torchvision')
     if ($build -ne 'cpu') { $pipArgs += @('--index-url', "https://download.pytorch.org/whl/$build") }
@@ -221,17 +235,22 @@ foreach ($build in $torch.builds) {
     & $venvPy @pipArgs
     $ok = $LASTEXITCODE -eq 0
     $ErrorActionPreference = 'Stop'
-    if ($ok) { $installed = $build; break }
-    Warn "PyTorch ($build) didn't install; trying the next option."
+    if (-not $ok) { Warn "PyTorch ($build) didn't install; trying the next option."; continue }
+    $installed = $build
+    if ($build -eq 'cpu') { break }
+    $device = Capture $venvPy @("$here\windows\torch_check.py")
+    if ($device -and $device -notlike 'cpu*') { break }
+    Warn "PyTorch ($build) can't compute on the graphics ($($device -replace '^cpu: ', '')); trying the next option."
 }
 if (-not $installed) { throw "PyTorch couldn't be installed" }
 Run $venvPy @('-m', 'pip', 'install', '--upgrade', '-e', ".$extras")
 Set-Content -Path $marker -Value $here -Encoding UTF8
 
-$device = Capture $venvPy @('-c', "from bbg.backends.sam3_torch import pick_device, device_name; d = pick_device(); print(d + ': ' + device_name(d))")
 if ($installed -ne 'cpu' -and "$device" -like 'cpu*') {
-    Warn "PyTorch can't use the graphics, so BBG will use the CPU (slow). Updating the graphics driver may help."
+    Warn "PyTorch can't compute on the graphics, so BBG will use the CPU (slow)."
+    Warn "Install the latest driver from nvidia.com/drivers, then run this again."
 } else {
+    $device = Capture $venvPy @('-c', "from bbg.backends.sam3_torch import pick_device, device_name; d = pick_device(); print(d + ': ' + device_name(d))")
     Ok "BBG will compute on $device"
 }
 $version = Capture $venvPy @('-c', 'import bbg; print(bbg.__version__)')
