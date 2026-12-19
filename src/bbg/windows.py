@@ -10,8 +10,9 @@ The shortcuts start BBG with pythonw.exe, so no console window opens. They
 carry BBG's AppUserModelID, the one the app also sets for itself
 (`bbg.gui.app`): without it the window would belong to Python's own taskbar
 group, apart from a pinned shortcut. The Apps entry ("Installed apps" in
-Settings) points at uninstall.ps1; it is per-user, so no administrator
-rights are needed.
+Settings) points at uninstall.ps1. Right-clicking a video offers "Remove
+background with BBG" (under "Show more options" on Windows 11). All of it
+is per-user, so no administrator rights are needed.
 """
 
 from __future__ import annotations
@@ -25,6 +26,22 @@ from pathlib import Path
 APP_ID = "ParadoxTurnedSolution.BBG"
 SHORTCUT = "BBG.lnk"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BBG"
+VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm")
+VERB_TEXT = "Remove background with BBG"
+
+
+def verb_key(ext: str) -> str:
+    """The right-click entry for one kind of video (whatever app plays it)."""
+    return rf"Software\Classes\SystemFileAssociations\{ext}\shell\BBG"
+
+
+def _refresh_shell() -> None:
+    try:
+        from win32com.shell import shell, shellcon
+
+        shell.SHChangeNotify(shellcon.SHCNE_ASSOCCHANGED, shellcon.SHCNF_IDLIST, None, None)
+    except Exception:
+        pass
 
 
 def start_menu_dir() -> Path:
@@ -109,6 +126,14 @@ def install(home: Path, desktop: bool = True) -> list[str]:
         winreg.SetValueEx(key, "NoModify", 0, winreg.REG_DWORD, 1)
         winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
         winreg.SetValueEx(key, "EstimatedSize", 0, winreg.REG_DWORD, _folder_size_kb(home))
+    command = f'"{pythonw}" -m bbg "%1"'
+    for ext in VIDEO_EXTS:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, verb_key(ext)) as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, VERB_TEXT)
+            winreg.SetValueEx(key, "Icon", 0, winreg.REG_SZ, str(icon))
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, verb_key(ext) + r"\command") as key:
+            winreg.SetValueEx(key, "", 0, winreg.REG_SZ, command)
+    _refresh_shell()
     return made
 
 
@@ -126,13 +151,21 @@ def uninstall() -> list[str]:
         removed.append("HKCU\\" + UNINSTALL_KEY)
     except FileNotFoundError:
         pass
+    for ext in VIDEO_EXTS:
+        try:
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, verb_key(ext) + r"\command")
+            winreg.DeleteKey(winreg.HKEY_CURRENT_USER, verb_key(ext))
+            removed.append("HKCU\\" + verb_key(ext))
+        except FileNotFoundError:
+            pass
+    _refresh_shell()
     return removed
 
 
 def status() -> dict:
     import winreg
 
-    out = {"shortcuts": {}, "uninstall_entry": None}
+    out = {"shortcuts": {}, "uninstall_entry": None, "context_menu": {}}
     for folder in (start_menu_dir(), desktop_dir()):
         path = folder / SHORTCUT
         if path.exists():
@@ -143,6 +176,12 @@ def status() -> dict:
                                       for name in ("DisplayName", "InstallLocation", "UninstallString")}
     except FileNotFoundError:
         pass
+    for ext in VIDEO_EXTS:
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, verb_key(ext) + r"\command") as key:
+                out["context_menu"][ext] = winreg.QueryValueEx(key, "")[0]
+        except FileNotFoundError:
+            pass
     return out
 
 

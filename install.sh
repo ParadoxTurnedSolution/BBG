@@ -4,8 +4,10 @@
 # Run it from Terminal (the README says how), straight from the download:
 #     bash ~/Downloads/BBG-main/install.sh
 #
-# It checks the Mac, moves BBG to ~/BBG (moving any older copy aside), makes
-# BBG its own Python environment inside that folder (.venv, so nothing is
+# It checks the Mac, installs Python from python.org if no suitable Python
+# is there (asking for the Mac's password), moves BBG to ~/BBG (moving any
+# older copy aside), makes BBG its own Python environment inside that
+# folder (.venv, so nothing is
 # installed system-wide), installs BBG into it, builds BBG.app (which starts
 # BBG with no Terminal window), offers to download the SAM 3.1 model, and
 # opens BBG. Installing and updating are the same command, and running it
@@ -13,8 +15,8 @@
 #
 # For testing elsewhere: BBG_SKIP_MAC_CHECK=1 skips the Mac checks,
 # BBG_SKIP_MODEL=1 skips the model download, BBG_EXTRAS overrides "[sam3,gui]",
-# BBG_HOME sets where BBG goes (default ~/BBG on a Mac; off when skipping checks),
-# BBG_APP_DIR where BBG.app goes (default /Applications, or ~/Applications if
+# BBG_OSASCRIPT overrides osascript (tests), BBG_HOME sets where BBG goes
+# (default ~/BBG on a Mac; off when skipping checks), BBG_APP_DIR where BBG.app goes (default /Applications, or ~/Applications if
 # that isn't writable; off when skipping checks), BBG_NO_OPEN=1 doesn't open
 # BBG at the end (the app's own self-repair uses it).
 
@@ -69,7 +71,7 @@ fi
 
 # -- 2. Python ------------------------------------------------------------------
 
-bold "2/4  Looking for Python 3.11 or newer"
+bold "2/4  Python (BBG installs it if it isn't there)"
 want_arm=1
 [ "$MAC_CHECK" = "0" ] && want_arm=0
 python_ok() {
@@ -77,26 +79,68 @@ python_ok() {
 ok = sys.version_info >= (3, 11) and ($want_arm == 0 or platform.machine() == 'arm64')
 sys.exit(0 if ok else 1)" 2>/dev/null
 }
-PY=""
-for name in python3.14 python3.13 python3.12 python3.11 python3; do
-  for candidate in "$(command -v "$name" 2>/dev/null || true)" \
-    /Library/Frameworks/Python.framework/Versions/3.1[1-9]/bin/"$name" \
-    /opt/homebrew/bin/"$name"; do
-    # /usr/bin/python3 is Apple's old 3.9 (or a stub that pops up an install
-    # dialog): never use it.
-    [ -n "$candidate" ] && [ -x "$candidate" ] && [ "$candidate" != "/usr/bin/python3" ] || continue
-    if python_ok "$candidate"; then
-      PY="$candidate"
-      break 2
-    fi
+find_python() {
+  PY=""
+  for name in python3.14 python3.13 python3.12 python3.11 python3; do
+    for candidate in "$(command -v "$name" 2>/dev/null || true)" \
+      /Library/Frameworks/Python.framework/Versions/3.1[1-9]/bin/"$name" \
+      /opt/homebrew/bin/"$name"; do
+      # /usr/bin/python3 is Apple's old 3.9 (or a stub that pops up an install
+      # dialog): never use it.
+      [ -n "$candidate" ] && [ -x "$candidate" ] && [ "$candidate" != "/usr/bin/python3" ] || continue
+      if python_ok "$candidate"; then
+        PY="$candidate"
+        return 0
+      fi
+    done
   done
-done
-if [ -z "$PY" ]; then
-  [ "$MAC_CHECK" = "1" ] && open "https://www.python.org/downloads/macos/" 2>/dev/null || true
-  fail "Python 3.11 or newer isn't installed." \
-    "1. On the page that just opened (python.org), download the latest Python 3 for macOS." \
-    "2. Open the downloaded file and click Continue / Agree / Install until it's done." \
-    "3. Run this again:  bash \"$HERE/install.sh\""
+  return 1
+}
+
+# Python from python.org: the official installer, checked to be signed by
+# the Python Software Foundation before it runs. Installing it needs an
+# administrator's password, which macOS asks for in its usual window.
+# (Checked 2026-12-19: this file exists, about 75 MB, signed by PSF_SIGNER,
+# and every library BBG needs has a ready-made Apple Silicon wheel for it.)
+PY_VERSION="3.14.11"
+PY_PKG_URL="https://www.python.org/ftp/python/$PY_VERSION/python-$PY_VERSION-macos11.pkg"
+PSF_SIGNER="Developer ID Installer: Python Software Foundation (BMM5U3QVKW)"
+install_python() {
+  local dir pkg
+  dir="$(mktemp -d)"
+  pkg="$dir/python-$PY_VERSION.pkg"
+  echo "  Python isn't installed, so BBG is installing it: downloading Python $PY_VERSION from python.org (75 MB)…"
+  curl -fL --progress-bar --retry 3 -o "$pkg" "$PY_PKG_URL" ||
+    fail "Python couldn't be downloaded." "Check the internet connection and run the same command again."
+  local sig
+  if ! sig="$(pkgutil --check-signature "$pkg" 2>&1)" || [[ "$sig" != *"$PSF_SIGNER"* ]]; then
+    rm -rf "$dir"
+    fail "The Python download isn't signed by the Python Software Foundation, so BBG won't install it." \
+      "Run the same command again. If this happens again, tell whoever looks after BBG."
+  fi
+  echo "  Installing Python. Your Mac asks for your password (the one you log in with)."
+  if ! "${BBG_OSASCRIPT:-/usr/bin/osascript}" - "$pkg" >/dev/null 2>&1 <<'OSA'
+on run argv
+  do shell script "/usr/sbin/installer -pkg " & quoted form of (item 1 of argv) & " -target /" with prompt "BBG needs to install Python, which it runs on." with administrator privileges
+end run
+OSA
+  then
+    rm -rf "$dir"
+    fail "Python wasn't installed." \
+      "Run the same command again, and type your Mac password when asked." \
+      "If your account isn't an administrator, ask someone who is to type theirs."
+  fi
+  rm -rf "$dir"
+}
+
+if ! find_python; then
+  if [ "$MAC_CHECK" = "1" ]; then
+    install_python
+    find_python || fail "Python was installed, but BBG can't find it." \
+      "Close this Terminal window, open a new one, and run the same command again."
+  else
+    fail "Python 3.11 or newer isn't installed."
+  fi
 fi
 ok "$("$PY" --version) at $PY"
 

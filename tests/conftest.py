@@ -1,4 +1,6 @@
+import os
 import sys
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -6,6 +8,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+# The GUI remembers choices (last folder, recent project): never in the real settings.
+os.environ["BBG_SETTINGS"] = str(Path(tempfile.mkdtemp(prefix="bbg-settings-")) / "bbg.ini")
 
 
 @pytest.fixture(scope="session")
