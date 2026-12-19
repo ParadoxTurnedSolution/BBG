@@ -208,6 +208,14 @@ def test_save_dialog_choices(app, tmp_path, project):
     d.apply()
     assert project.background.mode == "transparent"
 
+    # The estimate and the marked part are shown.
+    project.set_trim(5, 24)
+    d = SaveDialog(None, project, note="This will take about 3 minutes.")
+    assert d.note.text() == ("Only the part between the start and end marks is used (frames 6–25). "
+                             "This will take about 3 minutes.")
+    project.set_trim(None, None)
+    assert SaveDialog(None, project, note="X").note.text() == "X"
+
     taken = tmp_path / "out.mp4"
     taken.write_bytes(b"x")
     assert unique_path(taken) == tmp_path / "out 2.mp4"
@@ -250,3 +258,58 @@ def test_file_open_event_waits_for_the_window(app):
     app.event(QFileOpenEvent("/videos/three.mov"))
     assert got == ["/videos/two.mov", "/videos/three.mov"]
     app._target = None
+
+
+def test_marks_estimate_and_notification(app, tmp_path, no_dialogs, monkeypatch):
+    """Start and end marks; an estimate once the speed is known; a notification after long jobs."""
+    from bbg.gui import main_window
+    from bbg.gui.main_window import MainWindow
+    from bbg.gui.simple import settings
+    from bbg.project import Project
+
+    for key in settings().allKeys():
+        if key.startswith("speed/"):
+            settings().remove(key)
+    win, clip = _window(app, tmp_path, n_frames=40)
+    win.load_project(Project.create(tmp_path / "clip.bbg", clip))
+    _wait(app, win)
+    assert not win.use_all_button.isVisible() and win.trim_label.text() == ""
+
+    win.show_frame(10)
+    win.mark_start()
+    win.show_frame(29)
+    win.mark_end()
+    _wait(app, win)
+    assert win.project.trim == (10, 29) and win.timeline.trim == (10, 29)
+    assert "20 frames" in win.trim_label.text() and win.use_all_button.isVisible()
+    assert Project.open(win.project.root).trim == (10, 29)
+
+    win.show_frame(0)  # a keyframe before the marked part: tracked through to it
+    win.find_edit.setText("ball")
+    win._on_find()
+    _wait(app, win)
+    assert win.project.objects
+    # Nothing measured yet: no guess, but what will happen.
+    assert "measures how fast" in win._estimate_text()
+
+    notified = []
+    monkeypatch.setattr(main_window, "LONG_JOB", 0.0)
+    monkeypatch.setattr(MainWindow, "notify_done", lambda self, title, text: notified.append(title))
+    win.track()
+    _wait(app, win, timeout=120)
+    assert notified == ["BBG has finished tracking"]
+    # Measured now; nothing left to track, so only saving is estimated.
+    assert win._estimate_text().startswith("This will take ")
+    win.clear_trim()
+    _wait(app, win)
+    assert win.project.trim is None and not win.use_all_button.isVisible()
+    assert win._estimate_text().startswith("This will take ")  # frames 30-39 still to track, at the known speed
+    win.close()
+
+
+def test_speed_descriptions():
+    from bbg.gui.speed import describe
+
+    assert describe(None) == "" and describe(20) == "under a minute"
+    assert describe(60) == "about 1 minute" and describe(600) == "about 10 minutes"
+    assert describe(2 * 3600 + 15 * 60) == "about 2 hours 15 minutes" and describe(3600 * 2) == "about 2 hours"

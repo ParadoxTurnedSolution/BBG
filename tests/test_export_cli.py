@@ -90,3 +90,39 @@ def test_spike_dry_run(tmp_path):
     assert summary["passed"] and len(summary["runs"]) == 2
     run = json.loads((tmp_path / "out" / "synthetic__synthetic__balanced.json").read_text())
     assert run["quality_metrics"]["mean_JF"] > 0.9
+
+
+def test_trim_tracks_and_saves_only_the_part_used(project, backend, tmp_path):
+    p = project
+    sel = Selection(p, backend)
+    sel.find(0, "ball")
+    sel.close()
+    p.set_trim(20, 39)
+    assert p.frame_range() == (20, 39)
+    Tracker(p, backend).run()
+    # Every frame of the range is tracked (from the keyframe on frame 0), none after it.
+    oid = next(iter(p.objects))
+    written = p.written(oid)
+    assert (written[20:40] >= 0).all() and (written[40:] < 0).all()
+    p.background.mode = "blur"
+    out = tmp_path / "part.mp4"
+    r = export(p, str(out), "h264")
+    assert r.frames == 20 and not r.warnings, r.warnings
+    with av.open(str(out)) as c:
+        v = c.streams.video[0]
+        times = [float(f.pts * v.time_base) for f in c.decode(video=0)]
+        assert len(times) == 20 and abs(times[0]) < 1e-3  # starts at 0
+        assert abs(times[-1] - 19 / 30) < 0.01
+    with av.open(str(out)) as c:
+        if c.streams.audio:  # the sound comes along, from the same moment
+            a = c.streams.audio[0]
+            frames = list(c.decode(audio=0))
+            first = float(frames[0].pts * a.time_base)
+            last = float(frames[-1].pts * a.time_base) + frames[-1].samples / frames[-1].sample_rate
+            assert abs(first) < 0.05 and abs(last - 20 / 30) < 0.1, (first, last)
+    # Saved with the project; clearing it means the whole video again.
+    from bbg.project import Project
+
+    assert Project.open(p.root).trim == (20, 39)
+    p.set_trim(0, p.info.n_frames - 1)
+    assert p.trim is None and p.frame_range() == (0, 59)

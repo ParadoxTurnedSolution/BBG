@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+from fractions import Fraction
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from typing import Callable
@@ -72,6 +73,8 @@ def export(project: Project, out_path: str, fmt: str,
     check_format(project, fmt)
     spec = FORMATS[fmt]
     info = project.info
+    if start == 0 and end is None:
+        start, end = project.frame_range()
     end = info.n_frames - 1 if end is None else end
     deep = info.bit_depth > 8 and fmt in ("prores4444", "matte", "png")
     pix = "rgb48le" if deep else "rgb24"
@@ -84,7 +87,13 @@ def export(project: Project, out_path: str, fmt: str,
     cancel = cancel or threading.Event()
     t0 = time.perf_counter()
     reader = project.reader()
-    writer = VideoWriter(out_path, fmt, info)
+    # A trimmed export starts at 0, its audio from the same moment.
+    tb = Fraction(*info.time_base)
+    base = reader.pts(start) if start > 0 else 0
+    audio_end = None
+    if end < info.n_frames - 1:  # up to where the next frame would have started
+        audio_end = float(reader.pts(end + 1) * tb)
+    writer = VideoWriter(out_path, fmt, info, audio_start=float(base * tb), audio_end=audio_end)
     rep.audio_error = getattr(writer, "audio_error", None)
     try:
         total = end - start + 1
@@ -110,7 +119,7 @@ def export(project: Project, out_path: str, fmt: str,
                 if spec.alpha and img.shape[2] == 3:
                     full = np.iinfo(img.dtype).max
                     img = np.dstack([img, np.full(img.shape[:2], full, img.dtype)])
-            writer.write(img, reader.pts(idx))
+            writer.write(img, reader.pts(idx) - base)
             rep.frames += 1
             if on_progress:
                 on_progress(rep.frames, total)

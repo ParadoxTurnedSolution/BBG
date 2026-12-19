@@ -223,14 +223,25 @@ Three steps. The blue bar above the picture always says what to do next.
    | **To edit in a video editor** | A see-through ProRes 4444 `.mov`, for Final Cut Pro, Premiere Pro, DaVinci Resolve and the like. The files are large |
    | **For a web page** | A see-through WebM |
 
-   Click **Remove background**. BBG follows what you chose through the whole
-   video, then saves it next to the original, as e.g. `holiday (no
-   background).mp4`. A window shows how long is left; **Cancel** stops it.
-   When it's done, click **Show in Finder** (**Show in File Explorer**) or
-   **Play it**.
+   The window says how long it will take (once BBG has measured this
+   computer's speed on a first job). Click **Remove background**. BBG follows
+   what you chose through the video, then saves it next to the original, as
+   e.g. `holiday (no background).mp4`. A window shows how long is left;
+   **Cancel** stops it. You can use other apps meanwhile: when a long job is
+   done, BBG's taskbar button flashes (its Dock icon bounces on a Mac) and a
+   notification appears. Then click **Show in Finder** (**Show in File
+   Explorer**) or **Play it**.
 
 BBG saves its work as you go. The `.bbg` folder next to your video can be
 deleted once you're happy with the result; it can be large.
+
+### Use only part of the video (optional)
+
+Go to the first frame you want and click **⟦ Start here** (or press **I**),
+then to the last and click **End here ⟧** (or press **O**). The rest of the
+timeline is shaded. Tracking and saving then cover only that part, which
+is much quicker on a long video, and the saved video (with its sound) starts
+at your start mark. **Use all** goes back to the whole video.
 
 ### Check it before saving (optional)
 

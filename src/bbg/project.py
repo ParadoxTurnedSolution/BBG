@@ -95,6 +95,7 @@ class Project:
         self.background = BackgroundSettings()
         self.track = TrackSettings()
         self.backend = "sam3"
+        self.trim: tuple[int, int] | None = None  # (first, last) frame used; None = all
         # owners[obj] = list of owner keys; written[obj][frame] = index into it, -1 = none
         self.owner_tables: dict[int, list[str]] = {}
         self._written: dict[int, np.ndarray] = {}
@@ -132,6 +133,8 @@ class Project:
         p.background = BackgroundSettings.from_dict(data.get("background", {}))
         p.track = TrackSettings.from_dict(data.get("track", {}))
         p.backend = data.get("backend", "sam3")
+        if data.get("trim"):
+            p.set_trim(*data["trim"])
         p.owner_tables = {int(k): v for k, v in data.get("owner_tables", {}).items()}
         p._next_id = data.get("next_id", max(p.objects, default=0) + 1)
         for obj in p.objects:
@@ -158,12 +161,27 @@ class Project:
             "background": self.background.to_dict(),
             "track": self.track.to_dict(),
             "backend": self.backend,
+            "trim": list(self.trim) if self.trim else None,
             "owner_tables": {str(k): v for k, v in self.owner_tables.items()},
             "next_id": self._next_id,
         }
         tmp = self.root / "project.json.tmp"
         tmp.write_text(json.dumps(data, indent=1))
         replace(tmp, self.root / "project.json")
+
+    # -- the part of the video used ------------------------------------------
+
+    def set_trim(self, first: int | None, last: int | None) -> None:
+        """Use only frames first..last (inclusive) for tracking and saving."""
+        n = self.info.n_frames
+        a = 0 if first is None else max(0, min(n - 1, int(first)))
+        b = n - 1 if last is None else max(0, min(n - 1, int(last)))
+        if a > b:
+            a, b = b, a
+        self.trim = None if (a, b) == (0, n - 1) else (a, b)
+
+    def frame_range(self) -> tuple[int, int]:
+        return self.trim if self.trim else (0, self.info.n_frames - 1)
 
     # -- objects ----------------------------------------------------------
 

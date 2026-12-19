@@ -204,9 +204,10 @@ SHARE_BACKGROUNDS = [("blur", "The original background, blurred"),
 class SaveDialog(QDialog):
     """Remove background: what is it for, and where should it go."""
 
-    def __init__(self, parent, project: Project):
+    def __init__(self, parent, project: Project, note: str = ""):
         super().__init__(parent)
         self.setWindowTitle("Remove background")
+        note_text = note
         self.project = project
         self.more = False  # "Other formats…" was chosen instead
         self.bg = replace(project.background)
@@ -265,6 +266,17 @@ class SaveDialog(QDialog):
         change.clicked.connect(self._browse)
         row.addWidget(change)
         lay.addLayout(row)
+
+        if project.trim:
+            a, b = project.trim
+            note_text = (f"Only the part between the start and end marks is used (frames {a + 1}–{b + 1}). "
+                         + note_text).strip()
+        self.note = QLabel(note_text)
+        self.note.setWordWrap(True)
+        self.note.setFixedWidth(560)
+        self.note.setStyleSheet("color: #6b7480")
+        self.note.setVisible(bool(note_text))
+        lay.addWidget(self.note)
 
         buttons = QDialogButtonBox()
         self.ok = buttons.addButton("Remove background", QDialogButtonBox.AcceptRole)

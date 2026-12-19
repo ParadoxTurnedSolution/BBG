@@ -39,6 +39,7 @@ from .timeline import Timeline
 from .viewer import Viewer, to_qimage
 
 ALT = "⌥ Option" if sys.platform == "darwin" else "Alt"
+LONG_JOB = 30.0  # seconds: longer jobs end with a notification
 HOW_TO = (
     "<b>1. Choose a video.</b> Drag it onto BBG's window, or press Choose a video.<br><br>"
     "<b>2. Say what to keep.</b> Type it in the box on the right (person, dog, red car…) "
@@ -154,6 +155,8 @@ class MainWindow(QMainWindow):
         self._progress_dialog: QProgressDialog | None = None
         self._finish_name = ""
         self._finish_tracks = False
+        self._busy_t0 = time.monotonic()
+        self._tray = None
 
         self.engine = Engine()
         self.thread = QThread(self)
@@ -257,6 +260,18 @@ class MainWindow(QMainWindow):
         self.frame_label = QLabel("–")
         transport.addWidget(self.frame_label)
         transport.addStretch(1)
+        for text, slot, tip in [("⟦ Start here", self.mark_start, "Use the video from this frame (I)"),
+                                ("End here ⟧", self.mark_end, "Use the video up to this frame (O)"),
+                                ("Use all", self.clear_trim, "Use the whole video")]:
+            b = QPushButton(text)
+            b.setToolTip(tip)
+            b.clicked.connect(slot)
+            transport.addWidget(b)
+            if text == "Use all":
+                self.use_all_button = b
+        self.trim_label = QLabel("")
+        self.trim_label.setStyleSheet("color: #b8860b")
+        transport.addWidget(self.trim_label)
         self.flag_label = QLabel("")
         transport.addWidget(self.flag_label)
         root.addLayout(transport)
@@ -525,6 +540,7 @@ class MainWindow(QMainWindow):
         self._ensure_model()
         self._refresh_objects()
         self._refresh_timeline()
+        self._show_trim()
         self.show_frame(0)
         self.find_edit.setFocus()
         self.statusBar().showMessage(
@@ -874,6 +890,87 @@ class MainWindow(QMainWindow):
         self._bg_source = None
         self.render()
 
+    # -- the part of the video used ----------------------------------------------------
+
+    def mark_start(self):
+        if self.project is not None:
+            self._set_trim(self.frame, self.project.frame_range()[1])
+
+    def mark_end(self):
+        if self.project is not None:
+            self._set_trim(self.project.frame_range()[0], self.frame)
+
+    def clear_trim(self):
+        if self.project is not None:
+            self._set_trim(None, None)
+
+    def _set_trim(self, first, last):
+        if not self._can_prompt():
+            return
+        self.project.set_trim(first, last)
+        self._show_trim()
+        self._req("save")
+
+    def _show_trim(self):
+        p = self.project
+        self.timeline.set_trim(p.trim if p else None)
+        self.use_all_button.setVisible(bool(p and p.trim))
+        if p and p.trim:
+            a, b = p.trim
+            self.trim_label.setText(f"Using {self.reader.time(a):.1f}–{self.reader.time(b):.1f} s "
+                                    f"({b - a + 1} frames)")
+        else:
+            self.trim_label.setText("")
+
+    # -- how long, and telling the user when it's done --------------------------------------
+
+    def _device(self) -> str:
+        be = self.engine.backend
+        return str(getattr(be, "device", None) or ("mlx" if self.project.backend.endswith("mlx") else "cpu"))
+
+    def _estimate_text(self) -> str:
+        from .speed import describe, estimate
+
+        seconds, to_track = estimate(self.project, self.project.backend, self._device())
+        if seconds is None:
+            return (f"BBG will follow what you chose through {to_track} frames, then save. The first "
+                    "time, it measures how fast this computer is: the time left shows once it has started.")
+        return f"This will take {describe(seconds)}."
+
+    def _remember_speeds(self, track=None, saved=None):
+        from .speed import remember_saving, remember_tracking
+
+        p = self.project
+        if track is not None and not track.cancelled:
+            remember_tracking(p.backend, self._device(), track.frames, track.seconds, max(1, len(p.objects)))
+        if saved is not None and not saved.cancelled:
+            remember_saving(saved.frames, saved.seconds, p.info.width, p.info.height)
+
+    def notify_done(self, title: str, text: str) -> None:
+        """After a long job: flash the taskbar button (bounce the Dock icon), and
+        if BBG isn't the window in front, show a notification."""
+        from PySide6.QtWidgets import QApplication, QSystemTrayIcon
+
+        QApplication.alert(self)
+        if self.isActiveWindow() or not QSystemTrayIcon.isSystemTrayAvailable():
+            return
+        if self._tray is None:
+            self._tray = QSystemTrayIcon(QApplication.windowIcon(), self)
+            self._tray.setToolTip("BBG")
+            self._tray.messageClicked.connect(self._bring_to_front)
+        self._tray.show()
+        self._tray.showMessage(title, text, QSystemTrayIcon.Information, 10000)
+        QTimer.singleShot(20000, self._tray.hide)
+
+    def _bring_to_front(self):
+        self.showNormal()
+        self.raise_()
+        self.activateWindow()
+
+    def _maybe_notify(self, title: str, text: str) -> None:
+        if time.monotonic() - self._busy_t0 >= LONG_JOB:
+            self.notify_done(title, text)
+
     # -- long jobs ------------------------------------------------------------------
 
     def track(self):
@@ -883,14 +980,18 @@ class MainWindow(QMainWindow):
             QMessageBox.information(self, "Track", "First say what to keep: type it in the box on "
                                     "the right and press Find, or click on it in the picture.")
             return
-        self._start_busy("track", "Following what you chose through the video…", progress=True)
+        from .speed import describe, estimate
+
+        seconds, _ = estimate(self.project, self.project.backend, self._device())
+        when = f" ({describe(seconds)})" if seconds is not None else ""
+        self._start_busy("track", f"Following what you chose through the video{when}…", progress=True)
         self._req("track")
 
     def remove_background(self):
         """The one button: ask what the video is for, then track and save in one go."""
         if not self._ready_to_save():
             return
-        d = SaveDialog(self, self.project)
+        d = SaveDialog(self, self.project, note=self._estimate_text())
         accepted = d.exec() == QDialog.Accepted
         if d.more:
             self.export()
@@ -977,6 +1078,7 @@ class MainWindow(QMainWindow):
 
     def _start_busy(self, op: str, message: str, progress: bool = False):
         self.busy = op
+        self._busy_t0 = time.monotonic()
         self.statusBar().showMessage(message)
         self.progress.setVisible(progress)
         self.progress.setRange(0, 0 if not progress else 1)
@@ -1007,6 +1109,10 @@ class MainWindow(QMainWindow):
 
     def _on_finished(self, op: str, result):
         if op == "open":
+            return
+        if op == "save":  # not a job: its reply mustn't end one that started since
+            if self.busy is None:
+                self.statusBar().showMessage(f"Saved {result}", 3000)
             return
         if op == "download":
             if result is None:  # waiting for a sign-in (needs_login)
@@ -1046,6 +1152,9 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Merged. Track again to re-track around its keyframes.", 8000)
         elif op == "track":
             r = result
+            self._remember_speeds(track=r)
+            if not r.cancelled:
+                self._maybe_notify("BBG has finished tracking", "Press Play to check the result.")
             msg = f"Tracked {r.frames} frames at {r.fps:.1f} fps"
             if r.new_objects:
                 msg += f"; {len(r.new_objects)} new object(s) found"
@@ -1057,6 +1166,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(msg, 10000)
         elif op == "export":
             r = result
+            self._remember_speeds(saved=r)
             text = f"Wrote {r.frames} frames to\n{r.path}"
             for w in r.warnings:
                 text += f"\n\n⚠ {w}"
@@ -1070,14 +1180,14 @@ class MainWindow(QMainWindow):
                 self.statusBar().showMessage(
                     "Cancelled." + (" The saved file is incomplete." if result.export else ""), 8000)
             else:
+                self._remember_speeds(track=result.track, saved=result.export)
                 self._select_view("result")
                 self._refresh_objects()
                 self._refresh_timeline()
                 self.render()
+                self._maybe_notify("BBG has finished", f"Saved {Path(result.export.path).name}")
                 self._show_done(result.export)
                 return
-        elif op == "save":
-            self.statusBar().showMessage(f"Saved {result}", 3000)
         self._refresh_objects()
         self._refresh_timeline()
         self.render()
@@ -1136,6 +1246,10 @@ class MainWindow(QMainWindow):
             self.toggle_play()
         elif k in (Qt.Key_Delete, Qt.Key_Backspace) and self.viewer.hasFocus():
             self._delete_selected()
+        elif k == Qt.Key_I and not e.modifiers():
+            self.mark_start()
+        elif k == Qt.Key_O and not e.modifiers():
+            self.mark_end()
         else:
             super().keyPressEvent(e)
 
