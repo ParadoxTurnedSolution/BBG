@@ -1,0 +1,27 @@
+BBG (Background Be Gone)
+
+BBG is open source, under the Apache License 2.0. You may use, copy and
+change it freely; it comes with no warranty. The full licence is in the
+LICENSE file in BBG's folder, and at
+https://www.apache.org/licenses/LICENSE-2.0
+
+THE MODEL
+
+BBG uses Meta's SAM 3 model to recognise objects. The installer downloads it
+(about 3.4 GB) from ModelScope's copy of Meta's release. The model is not
+BBG's: it is under Meta's SAM License, not the Apache License.
+https://github.com/facebookresearch/sam3/blob/main/LICENSE
+
+In short, the SAM License lets you use, copy and share the model, but not for
+activities under the US arms export rules (ITAR) or uses that trade controls
+forbid, such as military or warfare purposes, nuclear industries, espionage,
+or guns and illegal weapons. Meta may change its terms. Read the licence
+itself for what it actually says.
+
+By choosing "I accept the agreement" you accept the Apache License for BBG
+and the SAM License for the model.
+
+YOUR VIDEOS
+
+Everything happens on your computer. BBG does not upload your videos or
+anything about them.

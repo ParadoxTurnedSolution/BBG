@@ -18,7 +18,7 @@ uploaded.
 ## Contents
 
 1. Install on a Mac: [what you need](#mac-what-you-need), [two steps](#install-on-a-mac-about-15-minutes), [start BBG](#start-bbg-on-a-mac)
-2. Install on Windows: [what you need](#windows-what-you-need), [two steps](#install-on-windows-about-20-minutes), [start BBG](#start-bbg-on-windows)
+2. Install on Windows: [what you need](#windows-what-you-need), [the setup program](#install-on-windows-about-20-minutes) (or [with PowerShell](#or-install-with-powershell)), [start BBG](#start-bbg-on-windows)
 3. [Remove a background](#remove-a-background-step-by-step): step by step
 4. Update and uninstall: [Mac](#update-or-uninstall-on-a-mac) · [Windows](#update-or-uninstall-on-windows)
 5. If something goes wrong: [Mac](#if-something-goes-wrong-on-a-mac) · [Windows](#if-something-goes-wrong-on-windows) · [either](#if-something-goes-wrong-on-either)
@@ -135,6 +135,27 @@ You also need:
 
 There is no separate Python step: the installer installs Python itself if
 the PC doesn't have it.
+
+1. Download **[BBG-Setup.exe](https://github.com/ParadoxTurnedSolution/BBG/releases/latest/download/BBG-Setup.exe)**
+   (sign in to GitHub if it asks). If the browser says it "isn't commonly
+   downloaded", choose **Keep**.
+2. Double-click **BBG-Setup.exe** in your Downloads folder.
+   - **"Windows protected your PC"** appears because BBG isn't signed by a
+     registered publisher yet. Click **More info**, then **Run anyway**.
+3. Click **Next**, choose **I accept the agreement** (BBG's licence and
+   Meta's SAM License for the model), then **Install**.
+4. A PowerShell window opens and shows each step, **1/5** to **5/5**, for 10
+   to 20 minutes. Leave it open. If Windows asks whether to allow Python to
+   be installed, click **Yes**.
+
+**It's finished when the setup window says "BBG is installed".** BBG opens
+by itself, and from then on it's in the Start menu and on the Desktop. If
+something goes wrong, the PowerShell window stays open and says what to do.
+
+## Or: install with PowerShell
+
+The same installer, started by pasting one line, for when the setup program
+won't run.
 
 ### Windows step 1 — Download BBG
 
@@ -316,8 +337,10 @@ the new version, so Spotlight and the Dock open the new one.
 
 ## Update or uninstall on Windows
 
-**To update**, do the same as installing: download BBG again ([Windows step
-1](#windows-step-1--download-bbg)), then paste the same line into PowerShell.
+**To update**, do the same as installing: download and run
+[BBG-Setup.exe](https://github.com/ParadoxTurnedSolution/BBG/releases/latest/download/BBG-Setup.exe)
+again (or download BBG again, [Windows step 1](#windows-step-1--download-bbg),
+and paste the same line into PowerShell).
 Close BBG first. The model isn't downloaded again, the old version is
 removed, and your projects (the `.bbg` folders next to your videos) are
 untouched.
@@ -357,6 +380,7 @@ Your videos and the `.bbg` folders next to them are left alone.
 
 | What happens | What to do |
 |---|---|
+| **"Windows protected your PC"** | BBG isn't signed by a registered publisher yet. Click **More info**, then **Run anyway** (the PowerShell line avoids this warning) |
 | **"BBG-main.zip is not in your Downloads folder"** | Do [Windows step 1](#windows-step-1--download-bbg) again. Keep the file's name starting with `BBG-main` |
 | **"running scripts is disabled on this system"** | Copy the install line exactly as it is above, with nothing added, and paste that. Don't double-click `install.ps1` |
 | **"This PC has an ARM processor"** | BBG can't run on ARM (Snapdragon) PCs yet |
@@ -370,7 +394,6 @@ Your videos and the `.bbg` folders next to them are left alone.
 | **"Something went wrong"** while installing | Usually the internet connection. Paste the same line again |
 | The model download stops, or is very slow | Check the internet connection, then open BBG again (or paste the install line again): the download carries on from where it stopped |
 | **"BBG couldn't download it from ModelScope … trying Hugging Face"**, and it asks for a token | ModelScope couldn't be reached from this network, and Meta's copy on Hugging Face needs an approved account: make a free account at [huggingface.co](https://huggingface.co), accept Meta's terms at [huggingface.co/facebook/sam3](https://huggingface.co/facebook/sam3) (approval can take a while), make a **Read** token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens), and paste it when BBG asks |
-| **"Windows protected your PC"** | Shouldn't happen with the PowerShell line. If it does: click **More info**, then **Run anyway** |
 | Nothing happens when you open BBG | Wait half a minute (the first start is slow). Then see the log: paste `%LOCALAPPDATA%\BBG\Logs` into File Explorer's address bar and press Enter |
 
 ## If something goes wrong on either
@@ -418,6 +441,7 @@ the synthetic test backend, not SAM.
 | `install.sh`, `BBG.app` (macOS) | done | shellcheck; bundle and launcher tests with a stubbed `osascript`; install flows run on Linux; the Python download-and-install step run against stubs (good download, wrongly signed download, cancelled password). **Not yet run on a Mac**: whether the menu bar and Dock say "BBG" (rather than "Python"), installing python.org's Python, and opening a video dropped on the Dock icon are untested |
 | SAM 3 download on Windows (ModelScope, resumable, SHA-256 checked, Hugging Face fallback) | done | `tests/test_download.py` against a local web server: a dropped connection resumes, a corrupted file is refused, a missing file isn't retried, the Hugging Face fallback. the real download from ModelScope (all 3.4 GB, every checksum good, 130 s) |
 | Choosing the PyTorch build for the graphics (`windows/gpu.ps1`, `windows/torch_check.py`) | done | `tests/test_gpu.ps1` under Windows PowerShell 5.1 in the Windows CI job: which build for which card and driver (RTX 40 and 50, GTX 10, Titan V, old drivers, cards too old), the driver query compiling, the nvidia-smi fallback with a fake nvidia-smi; `tests/test_torch_device.py`: a card that can't compute is passed over. **Asking a real NVIDIA driver (nvcuda.dll) is untested: no GPU on that machine** |
+| `BBG-Setup.exe` (Inno Setup, `windows/BBG-Setup.iss`) | done | built by the Windows CI job from BBG's tracked files, run silently there (install, check, uninstall), and published from main as the `setup-latest` release. Signed only if a `WINDOWS_CERT_PFX` secret is set; **the wizard itself has only been run silently** |
 | `install.ps1`, shortcuts, Settings > Apps entry, right-click entry, `uninstall.ps1` (Windows) | done | the Windows CI job runs the README's install line on a GitHub Windows machine (CPU PyTorch, no model), checks the shortcuts, Apps entry and right-click entry, starts BBG with `pythonw` and a project and reads its log, updates with the same line, and uninstalls. **No GPU, and no real model, on that machine** |
 | Windows-safe files: non-ASCII paths, briefly locked files | done | `tests/test_fileio.py`, in the Windows CI job |
 | Phase 0 spike harness | done | dry run with the synthetic backend |
