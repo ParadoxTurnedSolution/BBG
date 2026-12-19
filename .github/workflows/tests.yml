@@ -44,6 +44,17 @@ jobs:
       - name: Tests
         run: python -m pytest -rs
 
+      - name: Graphics detection (Windows PowerShell 5.1)
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests\test_gpu.ps1
+          if ($LASTEXITCODE) { throw "graphics detection tests failed" }
+          $found = (powershell -NoProfile -ExecutionPolicy Bypass -File windows\gpu.ps1) -join "`n"
+          $found
+          $found = $found | ConvertFrom-Json
+          if (-not $found.compiled) { throw "the NVIDIA driver query didn't compile" }
+          if ($found.nvidia) { throw "found NVIDIA graphics on a machine with none" }
+
       # What a user does: download the ZIP, paste the README's install line.
       - name: Installer, as the README describes it
         shell: powershell
