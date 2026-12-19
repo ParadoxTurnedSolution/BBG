@@ -181,7 +181,13 @@ class Project:
         return f"{phrase} {n}"
 
     def remove_object(self, oid: int) -> None:
-        self.objects.pop(oid, None)
+        """Delete an object. If it was the last one found by its typed phrase,
+        that phrase stops being looked for too: otherwise the next Track would
+        find it again (delete the bed, and the bed comes back)."""
+        gone = self.objects.pop(oid, None)
+        phrase = getattr(gone, "phrase", None)
+        if phrase and not any(o.phrase == phrase for o in self.objects.values()):
+            self.phrases = [ph for ph in self.phrases if ph != phrase]
         for frame in list(self.anchors):
             if self.anchors[frame].pop(oid, None) is not None:
                 (self.root / "anchors" / f"{frame:06d}_{oid}.png").unlink(missing_ok=True)

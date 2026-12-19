@@ -25,15 +25,20 @@ What this relies on, read from transformers 5.27.1 (internals, hence the pin):
 - The session keeps every frame's outputs; `_Session._prune` drops what the
   tracker's memory can no longer reach.
 
-The weights (`facebook/sam3`) are Meta's, under the SAM License, and gated on
-Hugging Face: downloading needs an account that has accepted the terms.
+The weights (`facebook/sam3`) are Meta's, under the SAM License. BBG
+downloads them from ModelScope's copy, which needs no account, into its own
+folder (`model_dir()`), checking each file's SHA-256 against `WEIGHTS`.
+Hugging Face's copy, gated (an account that has accepted Meta's terms), is
+the fallback.
 """
 
 from __future__ import annotations
 
 import functools
+import os
 import sys
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -41,10 +46,27 @@ import numpy as np
 from .base import Detection, ObjectResult
 
 MODEL_ID = "facebook/sam3"
-MODEL_PAGE = f"https://huggingface.co/{MODEL_ID}"
+MODEL_PAGE = f"https://huggingface.co/{MODEL_ID}"  # the gated fallback
 MODEL_NAME = "SAM 3"
 MODEL_SIZE = "about 3.4 GB"
-GATED = True  # needs a Hugging Face account that has accepted Meta's terms
+GATED = False  # ModelScope's copy needs no account (Hugging Face's does)
+
+# ModelScope's copy of facebook/sam3: the files transformers needs (not
+# Meta's original sam3.pt). Checked 2026-12-19: the same files as Meta's
+# repository on Hugging Face (git ids of the small files; sizes), and
+# model.safetensors has the same SHA-256 as a second, independent copy.
+MODELSCOPE_PAGE = "https://www.modelscope.cn/models/facebook/sam3"
+MODELSCOPE_URL = MODELSCOPE_PAGE + "/resolve/master/{name}"
+WEIGHTS = {  # name: (bytes, SHA-256)
+    "config.json": (25843, "4616385e4b21f2e5e22c875b65679185cbccfa95de42542b9166f7dc3d57160f"),
+    "processor_config.json": (1712, "6420cf2671fa9309ea95bc0144a8b9861666d1c5f43c8db09e410dacda974fce"),
+    "special_tokens_map.json": (588, "2cdb3b8331a60c92fc1e55a13e9fd61fd2293c5a51275fdcccd62b780052530e"),
+    "tokenizer_config.json": (799, "39670ad98457fe8f14ca59f6bb74591e9fc850974380a63993e5b8ffc865baa2"),
+    "tokenizer.json": (3642073, "6d9109cc838977f3ca94a379eec36aecc7c807e1785cd729660ca2fc0171fb35"),
+    "vocab.json": (862328, "5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363"),
+    "merges.txt": (524619, "9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a"),
+    "model.safetensors": (3439938512, "6d06f0a5f84e435071fe6603e61d0b4cc7b40e0d39d487cfd4d67d8cc11cc14a"),
+}
 TRANSFORMERS_VERSION = "5.27.1"
 SAM_LICENSE_URL = "https://github.com/facebookresearch/sam3/blob/main/LICENSE"
 
@@ -217,8 +239,9 @@ class Sam3TorchBackend:
         if self.model is None:
             from transformers import Sam3VideoModel, Sam3VideoProcessor
 
-            self.model = Sam3VideoModel.from_pretrained(self.model_id, dtype=self.dtype)
-            self.processor = Sam3VideoProcessor.from_pretrained(self.model_id)
+            source = model_source(self.model_id)
+            self.model = Sam3VideoModel.from_pretrained(source, dtype=self.dtype)
+            self.processor = Sam3VideoProcessor.from_pretrained(source)
         self.model = self.model.to(self.device, dtype=self.dtype).eval()
         self.S = int(self.model.tracker_model.config.image_size)
         self._dummy_frame = torch.zeros(1, 3, 1, 1, dtype=self.dtype)
@@ -363,8 +386,30 @@ class Sam3TorchBackend:
 _FILES = ["*.json", "*.txt", "model.safetensors"]
 
 
+def model_dir() -> Path:
+    """BBG's own copy of the weights (BBG_MODEL_DIR overrides, for tests)."""
+    if os.environ.get("BBG_MODEL_DIR"):
+        return Path(os.environ["BBG_MODEL_DIR"])
+    if sys.platform == "win32":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local") / "BBG"
+    else:
+        base = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "bbg"
+    return base / "models" / "sam3"
+
+
+def model_source(model_id: str = MODEL_ID) -> str:
+    """What from_pretrained loads: BBG's own copy if complete, else the Hub id."""
+    from ..download import is_complete
+
+    if model_id == MODEL_ID and is_complete(model_dir(), WEIGHTS):
+        return str(model_dir())
+    return model_id
+
+
 def model_cached(model_id: str = MODEL_ID) -> bool:
     """Whether the weights are fully downloaded (no network access)."""
+    if model_source(model_id) != model_id:
+        return True
     try:
         from huggingface_hub import try_to_load_from_cache
 
@@ -374,7 +419,19 @@ def model_cached(model_id: str = MODEL_ID) -> bool:
         return False
 
 
-def download(model_id: str = MODEL_ID) -> str:
+def download(model_id: str = MODEL_ID, progress=None) -> str:
+    """ModelScope's copy (no account needed); Hugging Face's if that fails.
+
+    `progress(bytes_done, bytes_total)` is called as ModelScope's files arrive.
+    """
+    if model_id == MODEL_ID:
+        from ..download import fetch_all
+
+        try:
+            return str(fetch_all(MODELSCOPE_URL, WEIGHTS, model_dir(), progress))
+        except Exception as e:
+            print(f"BBG: downloading {MODEL_NAME} from ModelScope failed ({type(e).__name__}: {e}); "
+                  "trying Hugging Face", file=sys.stderr)
     from huggingface_hub import snapshot_download
 
     return snapshot_download(model_id, allow_patterns=_FILES)

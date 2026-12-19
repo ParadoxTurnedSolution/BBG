@@ -18,7 +18,7 @@ uploaded.
 ## Contents
 
 1. Install on a Mac: [what you need](#mac-what-you-need), [two steps](#install-on-a-mac-about-15-minutes), [start BBG](#start-bbg-on-a-mac)
-2. Install on Windows: [what you need](#windows-what-you-need), [three steps](#install-on-windows-about-20-minutes), [start BBG](#start-bbg-on-windows)
+2. Install on Windows: [what you need](#windows-what-you-need), [two steps](#install-on-windows-about-20-minutes), [start BBG](#start-bbg-on-windows)
 3. [Remove a background](#remove-a-background-step-by-step): step by step
 4. Update and uninstall: [Mac](#update-or-uninstall-on-a-mac) · [Windows](#update-or-uninstall-on-windows)
 5. If something goes wrong: [Mac](#if-something-goes-wrong-on-a-mac) · [Windows](#if-something-goes-wrong-on-windows) · [either](#if-something-goes-wrong-on-either)
@@ -130,30 +130,19 @@ You also need:
 - **12 GB of free disk space.**
 - **An internet connection** while installing. After that, BBG works offline.
 - **Your GitHub sign-in.** BBG's page is private.
-- **A free Hugging Face account** for the model (step 1 explains).
 
 ## Install on Windows (about 20 minutes)
 
 There is no separate Python step: the installer installs Python itself if
 the PC doesn't have it.
 
-### Windows step 1 — Get access to the model
-
-On Windows, BBG uses Meta's **SAM 3** model. Meta only lets people with a
-(free) Hugging Face account who accepted its terms download it. Do this
-first, because approval can take a while:
-
-1. Go to **[huggingface.co/join](https://huggingface.co/join)** and make a free account (or sign in).
-2. Open **[huggingface.co/facebook/sam3](https://huggingface.co/facebook/sam3)**, read Meta's terms and accept them. The page says when you have access.
-3. Make an access token: **[huggingface.co/settings/tokens](https://huggingface.co/settings/tokens)** → **Create new token** → choose **Read** → **Create token** → **Copy**. Keep it handy (paste it into Notepad): the installer asks for it.
-
-### Windows step 2 — Download BBG
+### Windows step 1 — Download BBG
 
 1. Go to **[github.com/ParadoxTurnedSolution/BBG](https://github.com/ParadoxTurnedSolution/BBG)** and sign in if GitHub asks.
 2. Click the green **<> Code** button, then **Download ZIP**.
 3. **Leave the file as it is**: `BBG-main.zip` in your **Downloads** folder. Don't open or unzip it; the installer does that.
 
-### Windows step 3 — Run the installer
+### Windows step 2 — Run the installer
 
 1. Open **PowerShell**: click **Start**, type **PowerShell**, and press **Enter**.
    A window with a line of text and a blinking cursor opens.
@@ -161,7 +150,7 @@ first, because approval can take a while:
 
 <!-- install-windows: the CI tests run this exact line -->
 ```powershell
-$z = Get-ChildItem "$((New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path)\BBG-main*.zip" | Sort-Object LastWriteTime | Select-Object -Last 1; if (-not $z) { Write-Host 'BBG-main.zip is not in your Downloads folder: do step 2 again.' -ForegroundColor Red } else { $t = "$env:TEMP\BBG-setup"; Remove-Item $t -Recurse -Force -ErrorAction SilentlyContinue; Expand-Archive $z.FullName $t; powershell -NoProfile -ExecutionPolicy Bypass -File "$t\BBG-main\install.ps1" }
+$z = Get-ChildItem "$((New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path)\BBG-main*.zip" | Sort-Object LastWriteTime | Select-Object -Last 1; if (-not $z) { Write-Host 'BBG-main.zip is not in your Downloads folder: do step 1 again.' -ForegroundColor Red } else { $t = "$env:TEMP\BBG-setup"; Remove-Item $t -Recurse -Force -ErrorAction SilentlyContinue; Expand-Archive $z.FullName $t; powershell -NoProfile -ExecutionPolicy Bypass -File "$t\BBG-main\install.ps1" }
 ```
 
 3. Click in the PowerShell window, paste with **right-click** (or **Ctrl + V**), and press **Enter**.
@@ -172,11 +161,12 @@ BBG needs, including the version of PyTorch that suits your graphics. Text
 scrolls past for 10 to 20 minutes; that's normal. It shows its progress as
 **1/5** to **5/5**.
 
-**At 5/5 it asks about the model.** It shows Meta's licence terms. The model
-may be used freely, but not for military or weapons purposes. To accept, type
-**y** and press **Enter**. If it then asks for a token, paste the one from
-step 1 with **right-click** and press **Enter**. The token doesn't show as
-you paste it; that's normal. Then wait for the download (about 3.4 GB).
+**At 5/5 it asks about the model.** BBG uses Meta's **SAM 3** model to
+recognise objects (about 3.4 GB, downloaded once from ModelScope; no account
+needed). It shows Meta's licence terms. The model may be used freely, but not
+for military or weapons purposes. To accept, type **y** and press **Enter**,
+then wait for the download. If it's interrupted, running BBG or the installer
+again carries on from where it stopped.
 
 **It's finished when it says `Done: BBG is installed.`** BBG then opens by
 itself. **Close the PowerShell window**: BBG doesn't need it, and you won't
@@ -201,7 +191,7 @@ Open BBG like any other app:
 No console window appears.
 
 - **The first start takes a little longer** while the model loads.
-- **If you skipped the model download** during install, BBG asks now: click **Yes**, and paste your Hugging Face token (step 1) if it asks.
+- **If you skipped the model download** during install, BBG asks now: click **Yes**. The bar at the bottom right shows how long is left.
 - **If BBG needs your attention,** it says so in an ordinary message window.
 
 ---
@@ -316,7 +306,7 @@ the new version, so Spotlight and the Dock open the new one.
 ## Update or uninstall on Windows
 
 **To update**, do the same as installing: download BBG again ([Windows step
-2](#windows-step-2--download-bbg)), then paste the same line into PowerShell.
+1](#windows-step-1--download-bbg)), then paste the same line into PowerShell.
 Close BBG first. The model isn't downloaded again, the old version is
 removed, and your projects (the `.bbg` folders next to your videos) are
 untouched.
@@ -327,7 +317,8 @@ untouched.
 
 A window opens and asks two questions: whether to remove BBG (press
 **Enter**), and whether to delete the downloaded model too (type **y** to
-free 3.4 GB). It removes BBG, its Start menu and Desktop icons, and its log.
+free 3.4 GB; otherwise it stays in `%LOCALAPPDATA%\BBG\models`, ready for
+a reinstall). It removes BBG, its Start menu and Desktop icons, and its log.
 Your videos and the `.bbg` folders next to them are left alone.
 
 ---
@@ -355,7 +346,7 @@ Your videos and the `.bbg` folders next to them are left alone.
 
 | What happens | What to do |
 |---|---|
-| **"BBG-main.zip is not in your Downloads folder"** | Do [Windows step 2](#windows-step-2--download-bbg) again. Keep the file's name starting with `BBG-main` |
+| **"BBG-main.zip is not in your Downloads folder"** | Do [Windows step 1](#windows-step-1--download-bbg) again. Keep the file's name starting with `BBG-main` |
 | **"running scripts is disabled on this system"** | Copy the install line exactly as it is above, with nothing added, and paste that. Don't double-click `install.ps1` |
 | **"This PC has an ARM processor"** | BBG can't run on ARM (Snapdragon) PCs yet |
 | **"Python 3.11 or newer isn't installed, and it couldn't be installed automatically"** | Follow the three steps it shows. On the Python installer's first screen, tick **Add python.exe to PATH** |
@@ -366,7 +357,8 @@ Your videos and the `.bbg` folders next to them are left alone.
 | **"BBG is open. Close it"** | Close BBG, then paste the install line again |
 | **"Only … GB free"** | Free some space (empty the Recycle Bin, remove large files), then paste the line again |
 | **"Something went wrong"** while installing | Usually the internet connection. Paste the same line again |
-| The model download says **401**, **403**, or **gated**, or asks for a token | Do [Windows step 1](#windows-step-1--get-access-to-the-model) (accept the terms, and wait for access), then open BBG: it asks for the token |
+| The model download stops, or is very slow | Check the internet connection, then open BBG again (or paste the install line again): the download carries on from where it stopped |
+| **"BBG couldn't download it from ModelScope … trying Hugging Face"**, and it asks for a token | ModelScope couldn't be reached from this network, and Meta's copy on Hugging Face needs an approved account: make a free account at [huggingface.co](https://huggingface.co), accept Meta's terms at [huggingface.co/facebook/sam3](https://huggingface.co/facebook/sam3) (approval can take a while), make a **Read** token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens), and paste it when BBG asks |
 | **"Windows protected your PC"** | Shouldn't happen with the PowerShell line. If it does: click **More info**, then **Run anyway** |
 | Nothing happens when you open BBG | Wait half a minute (the first start is slow). Then see the log: paste `%LOCALAPPDATA%\BBG\Logs` into File Explorer's address bar and press Enter |
 
@@ -389,10 +381,19 @@ Everything below is for developers.
 
 ### Status
 
-The v1 pipeline and GUI are built. It has **not yet run with the real model
-weights** on either platform: that is Phase 0 of [SCOPE.md](SCOPE.md)
-([spike/](spike/README.md)). The screenshot above uses the synthetic test
-backend, not SAM.
+The v1 pipeline and GUI are built. **SAM 3 (the Windows and Linux backend)
+has run with Meta's real weights** on a real clip, on a 4-core CPU with no
+GPU (2026-12-19). The weights came from ModelScope through BBG's own
+download (3.4 GB in 130 s, checksums good). Loading took 13 s, and finding
+"person" on the first frame found both people in 17 s. Tracking 2 people
+ran at about 20 s per frame: CPU-only use is very slow, and GPU speed is
+not measured. The result was clean, including when one person was behind
+the other. That run found two bugs, both fixed: MP4/MOV export failed on
+clips with an uneven frame rate, and deleting an object found by a typed
+phrase didn't stop that phrase being re-detected. **SAM 3.1 on MLX (the
+Mac) has not run with the real weights yet**: that is Phase 0 of
+[SCOPE.md](SCOPE.md) ([spike/](spike/README.md)). The screenshot above uses
+the synthetic test backend, not SAM.
 
 | Part | State | How it was checked |
 |---|---|---|
@@ -401,9 +402,10 @@ backend, not SAM.
 | HEVC with alpha (`hevc_videotoolbox`) | written | **untested**: needs macOS |
 | Tracking: keyframes, nearest-keyframe ownership, partial re-tracking, re-detection of typed phrases, flags, merge | done | tests with the synthetic backend (J > 0.95 against ground truth) |
 | SAM 3.1 backend, macOS (mlx-vlm 0.7.11) | done | `tests/test_sam3_backend.py` (slow; 3 tests, passing) runs mlx-vlm's real SAM 3.1 code with random weights in a shallow, narrow config: phrase detection, clicks with refinement, session start, object order on add, bounded tracker memory, the full tracker loop. **Mask quality and speed: not measured** |
-| SAM 3 backend, Windows and Linux (transformers 5.27.1, PyTorch) | done | `tests/test_sam3_torch_backend.py` (3 tests, in the normal suite) runs transformers' real SAM 3 code with random weights in a small config, the same checks. **Mask quality and speed: not measured**; no GPU tested |
+| SAM 3 backend, Windows and Linux (transformers 5.27.1, PyTorch) | done | `tests/test_sam3_torch_backend.py` (3 tests, in the normal suite) runs transformers' real SAM 3 code with random weights in a small config, the same checks. **Real weights, real clip, CPU: works** (see above); no GPU tested |
 | GUI (PySide6) | done | offscreen tests: welcome screen, dropping a video in, the next-step hints, select, track, view modes, Remove background (tracks then saves in one go), the save dialog's choices, cancelling, macOS file-open events |
 | `install.sh`, `BBG.app` (macOS) | done | shellcheck; bundle and launcher tests with a stubbed `osascript`; install flows run on Linux; the Python download-and-install step run against stubs (good download, wrongly signed download, cancelled password). **Not yet run on a Mac**: whether the menu bar and Dock say "BBG" (rather than "Python"), installing python.org's Python, and opening a video dropped on the Dock icon are untested |
+| SAM 3 download on Windows (ModelScope, resumable, SHA-256 checked, Hugging Face fallback) | done | `tests/test_download.py` against a local web server: a dropped connection resumes, a corrupted file is refused, a missing file isn't retried, the Hugging Face fallback. the real download from ModelScope (all 3.4 GB, every checksum good, 130 s) |
 | Choosing the PyTorch build for the graphics (`windows/gpu.ps1`, `windows/torch_check.py`) | done | `tests/test_gpu.ps1` under Windows PowerShell 5.1 in the Windows CI job: which build for which card and driver (RTX 40 and 50, GTX 10, Titan V, old drivers, cards too old), the driver query compiling, the nvidia-smi fallback with a fake nvidia-smi; `tests/test_torch_device.py`: a card that can't compute is passed over. **Asking a real NVIDIA driver (nvcuda.dll) is untested: no GPU on that machine** |
 | `install.ps1`, shortcuts, Settings > Apps entry, right-click entry, `uninstall.ps1` (Windows) | done | the Windows CI job runs the README's install line on a GitHub Windows machine (CPU PyTorch, no model), checks the shortcuts, Apps entry and right-click entry, starts BBG with `pythonw` and a project and reads its log, updates with the same line, and uninstalls. **No GPU, and no real model, on that machine** |
 | Windows-safe files: non-ASCII paths, briefly locked files | done | `tests/test_fileio.py`, in the Windows CI job |
@@ -502,7 +504,7 @@ windows/             uninstall.ps1, BBG.ico
 
 **Two model backends.**
 - macOS: SAM 3.1 through mlx-vlm on MLX (Metal), `mlx-community/sam3.1-bf16`.
-- Windows and Linux: SAM 3 through transformers on PyTorch, `facebook/sam3` (gated on Hugging Face). transformers has SAM 3 but not 3.1, which adds joint multi-object tracking, so many objects track more slowly.
+- Windows and Linux: SAM 3 through transformers on PyTorch, `facebook/sam3`, downloaded from ModelScope's copy (no account) into `%LOCALAPPDATA%\BBG\models\sam3` (`~/.cache/bbg/models/sam3` on Linux), each file checked against its SHA-256 (`WEIGHTS` in `sam3_torch.py`); Hugging Face's gated copy is the fallback. transformers has SAM 3 but not 3.1, which adds joint multi-object tracking, so many objects track more slowly.
 - The PyTorch backend uses NVIDIA (CUDA), then Intel Arc (XPU), then the CPU, in bfloat16 on a GPU.
 - MLX does run on Windows (with NVIDIA, through CUDA), but only on the CPU on other graphics, which is far too slow; PyTorch covers both.
 - The detector and the tracker share each frame's backbone pass in both backends.
@@ -554,7 +556,7 @@ CI (`.github/workflows/tests.yml`):
 ### Licences
 
 - **BBG's code:** Apache-2.0 ([LICENSE](LICENSE)).
-- **SAM weights** (3.1 on macOS, 3 elsewhere): Meta's SAM License, not Apache-2.0. They are downloaded at first run, after a prompt, and never shipped with BBG. `facebook/sam3` is gated: the user's Hugging Face account must accept Meta's terms.
+- **SAM weights** (3.1 on macOS, 3 elsewhere): Meta's SAM License, not Apache-2.0. They are downloaded at first run, after a prompt, and never shipped with BBG. `facebook/sam3` is gated on Hugging Face; BBG downloads ModelScope's copy, checked to be the same files (the small files' git ids against Meta's repository, the weights' sizes, and the weights' SHA-256 against a second copy).
 - **The SAM code in mlx-vlm and transformers:** both projects are permissively licensed (MIT and Apache-2.0), but their SAM ports derive from Meta's SAM 3 code.
 - **PyTorch:** BSD-3-Clause. Its CUDA builds include NVIDIA's redistributable CUDA libraries, under NVIDIA's licence.
 - **FFmpeg:** PyAV's prebuilt wheels bundle an FFmpeg build that includes GPL encoders (x264, x265). Before distributing a packaged app, either meet the GPL for that bundle or build PyAV against an LGPL FFmpeg.
@@ -562,7 +564,7 @@ CI (`.github/workflows/tests.yml`):
 ### Known limitations
 
 - **No real-weight results yet.** Mask quality, speed and peak memory are unmeasured on either platform until Phase 0.
-- **Windows runs SAM 3, not 3.1.** Same results per object, slower with many objects. The weights need a Hugging Face sign-in.
+- **Windows runs SAM 3, not 3.1.** Same results per object, slower with many objects.
 - **On Windows, only NVIDIA and Intel Arc graphics are used.** AMD graphics, and ARM (Snapdragon) PCs, aren't supported: AMD runs on the CPU, slowly, and ARM PCs are refused by the installer.
 - **Short phrases only.** SAM is built for short phrases. For "the man on the left", type "man" and untick the others.
 - **Duplicate objects.** Re-detection can create a duplicate when a tracked object re-emerges somewhere its track didn't follow: it appears as e.g. "ball 2". Both are kept by default, so the output is right. Use *Merge into…* to tidy the list.

@@ -130,3 +130,21 @@ def test_merge_then_retrack(project, backend, clip):
     assert plan(p)
     Tracker(p, backend).run()
     assert plan(p) == []
+
+
+def test_deleted_phrase_object_stays_deleted(project, backend):
+    """Delete the only object a typed phrase found: tracking mustn't find it again."""
+    p = project
+    sel = Selection(p, backend)
+    ball = sel.find(0, "ball")[0]
+    box = sel.find(0, "box")[0]
+    sel.find(0, "dog")  # not on frame 0: looked for while tracking
+    sel.close()
+    assert p.phrases == ["ball", "box", "dog"]
+    p.remove_object(box.id)
+    assert p.phrases == ["ball", "dog"]
+    Tracker(p, backend).run()
+    labels = [o.label for o in p.objects.values()]
+    assert not any(l.startswith("box") for l in labels), labels
+    assert any(l.startswith("dog") for l in labels), labels  # still found when it appears
+    assert ball.id in p.objects

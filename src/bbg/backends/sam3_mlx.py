@@ -249,7 +249,7 @@ def model_cached(model_id: str = MODEL_ID) -> bool:
         return False
 
 
-def download(model_id: str = MODEL_ID) -> str:
+def download(model_id: str = MODEL_ID, progress=None) -> str:  # progress: Hugging Face shows its own
     from mlx_vlm.utils import get_model_path
 
     return str(get_model_path(model_id))
