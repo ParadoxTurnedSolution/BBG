@@ -321,6 +321,13 @@ Click **More options** (right side, under the list):
 - **Quality:** **Fast** tracks quicker, a little less accurately.
 - **Background:** what the **Result** view shows behind what's kept.
 - **Edges:** *Grow / shrink* moves the outline outwards or inwards. *Feather* softens it. *Smoothing* calms flickering edges.
+- **Soft edges for hair and fur** (Windows): works out how see-through each
+  edge pixel is, so loose hair and fur blend into the new background instead
+  of being cut off, and puts the hair's own colour back at the edges so the
+  old background doesn't show as a halo. The first time, it downloads a
+  small model (ViTMatte, about 100 MB, Apache-2.0). The **Result** view shows
+  it; saving takes longer (about 0.7 s per frame on a processor alone,
+  much less with a graphics card). Not on the Mac yet.
 
 **Other formats:** **File → Save in another format…** (or **Other formats…**
 in the Remove background window) offers every format:
@@ -480,6 +487,7 @@ the synthetic test backend, not SAM.
 | GUI (PySide6) | done | offscreen tests: welcome screen, dropping a video in, the next-step hints, select, track, view modes, Remove background (tracks then saves in one go), the save dialog's choices, cancelling, macOS file-open events |
 | `install.sh`, `BBG.app` (macOS) | done | shellcheck; bundle and launcher tests with a stubbed `osascript`; install flows run on Linux; the Python download-and-install step run against stubs (good download, wrongly signed download, cancelled password). **Not yet run on a Mac**: whether the menu bar and Dock say "BBG" (rather than "Python"), installing python.org's Python, and opening a video dropped on the Dock icon are untested |
 | SAM 3 download on Windows (ModelScope, resumable, SHA-256 checked, Hugging Face fallback) | done | `tests/test_download.py` against a local web server: a dropped connection resumes, a corrupted file is refused, a missing file isn't retried, the Hugging Face fallback. the real download from ModelScope (all 3.4 GB, every checksum good, 130 s) |
+| Soft edges (`bbg/matting.py`: ViTMatte small, plus blur-fusion foreground colours) | done | `tests/test_matting.py` (the trimap, the colours, and the model plumbing with a tiny random ViTMatte); by hand with the real model on the real clip: no halo, 0.7 s per 960×540 frame on a 4-core CPU |
 | Choosing the PyTorch build for the graphics (`windows/gpu.ps1`, `windows/torch_check.py`) | done | `tests/test_gpu.ps1` under Windows PowerShell 5.1 in the Windows CI job: which build for which card and driver (RTX 40 and 50, GTX 10, Titan V, old drivers, cards too old), the driver query compiling, the nvidia-smi fallback with a fake nvidia-smi; `tests/test_torch_device.py`: a card that can't compute is passed over. **Asking a real NVIDIA driver (nvcuda.dll) is untested: no GPU on that machine** |
 | `BBG-Setup.exe` (Inno Setup, `windows/BBG-Setup.iss`) | done | built by the Windows CI job from BBG's tracked files, run silently there (install, check, uninstall), and published from main as the `setup-latest` release. Signed only if a `WINDOWS_CERT_PFX` secret is set; **the wizard itself has only been run silently** |
 | `install.ps1`, shortcuts, Settings > Apps entry, right-click entry, `uninstall.ps1` (Windows) | done | the Windows CI job runs the README's install line on a GitHub Windows machine (CPU PyTorch, no model), checks the shortcuts, Apps entry and right-click entry, starts BBG with `pythonw` and a project and reads its log, updates with the same line, and uninstalls. **No GPU, and no real model, on that machine** |

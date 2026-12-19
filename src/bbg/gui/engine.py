@@ -49,6 +49,7 @@ class Engine(QObject):
         self.backend_name: str | None = None
         self.sel: Selection | None = None
         self.cancel = threading.Event()
+        self.matter = None  # bbg.matting.Matter, loaded when soft edges are first used
 
     @Slot(str, object)
     def handle(self, op: str, args) -> None:
@@ -177,6 +178,28 @@ class Engine(QObject):
         self.project.save()
         return snap.label
 
+    def _matter(self):
+        from .. import matting
+
+        if self.matter is None and matting.available() and matting.model_cached():
+            self.matter = matting.Matter().load()
+        return self.matter
+
+    def op_matting_download(self):
+        from .. import matting
+
+        return matting.download()
+
+    def op_matte_preview(self, frame: int, version: int, rgb, alpha):
+        """Soft edges for the frame on screen, at preview size."""
+        from ..matting import estimate_foreground
+
+        m = self._matter()
+        if m is None:
+            return frame, version, None, None
+        soft = m.refine(rgb, alpha)
+        return frame, version, soft, estimate_foreground(rgb, soft)
+
     def op_save(self):
         self.project.save()
         return str(self.project.root)
@@ -236,4 +259,5 @@ class Engine(QObject):
             dt = time.perf_counter() - t0
             self.progress.emit("export", done, total, done / dt if dt > 0 else 0.0)
 
-        return export(self.project, path, fmt, on_progress=prog, cancel=self.cancel)
+        matter = self._matter() if self.project.edges.hair else None
+        return export(self.project, path, fmt, on_progress=prog, cancel=self.cancel, matter=matter)

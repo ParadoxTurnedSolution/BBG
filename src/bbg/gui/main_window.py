@@ -170,6 +170,10 @@ class MainWindow(QMainWindow):
         self._tray = None
         self._undo: list = []
         self._redo: list = []
+        self._mask_version = 0
+        self._matte_cache: dict = {}
+        self._matte_pending = False
+        self._matte_next = None
         self._history_message = ""
 
         self.engine = Engine()
@@ -422,6 +426,19 @@ class MainWindow(QMainWindow):
         self.grow = self._slider(-20, 20, 0, el, "Grow / shrink")
         self.feather = self._slider(0, 20, 2, el, "Feather")
         self.smooth = self._slider(0, 100, 30, el, "Smoothing")
+        from PySide6.QtWidgets import QCheckBox
+
+        from .. import matting
+
+        self.hair = QCheckBox("Soft edges for hair and fur")
+        if matting.available():
+            self.hair.setToolTip("Works out how see-through each edge pixel is, for hair and fur. "
+                                 f"Slower to save; downloads a small model ({matting.MODEL_SIZE}) once.")
+        else:
+            self.hair.setEnabled(False)
+            self.hair.setToolTip("Needs PyTorch: available in BBG for Windows for now.")
+        self.hair.toggled.connect(self._hair_toggled)
+        el.addRow(self.hair)
         al.addWidget(edge_box)
         lay.addWidget(self.advanced)
         more = settings().value("more_options", False)
@@ -663,14 +680,15 @@ class MainWindow(QMainWindow):
 
     def _sync_settings_widgets(self):
         p = self.project
-        for w in (self.quality, self.bg_mode, self.grow, self.feather, self.smooth):
+        for w in (self.quality, self.bg_mode, self.grow, self.feather, self.smooth, self.hair):
             w.blockSignals(True)
+        self.hair.setChecked(p.edges.hair and self.hair.isEnabled())
         self.quality.setCurrentIndex(0 if p.track.quality == "balanced" else 1)
         self.bg_mode.setCurrentIndex(MODES.index(p.background.mode))
         self.grow.setValue(int(round(p.edges.grow)))
         self.feather.setValue(int(round(p.edges.feather * 2)))
         self.smooth.setValue(int(round(p.edges.temporal * 100)))
-        for w in (self.quality, self.bg_mode, self.grow, self.feather, self.smooth):
+        for w in (self.quality, self.bg_mode, self.grow, self.feather, self.smooth, self.hair):
             w.blockSignals(False)
 
     # -- frames and preview -------------------------------------------------------
@@ -704,6 +722,12 @@ class MainWindow(QMainWindow):
         alpha = union([p.cache.get(o.id, f) for o in objs if o.keep], p.work_size)
         scale = p.work_size[0] / p.info.width
         alpha = feather(grow_shrink(alpha, p.edges.grow * scale), p.edges.feather * scale)
+        if p.edges.hair and self.hair.isEnabled():
+            hit = self._matte_cache.get((f, self._mask_version))
+            if hit is not None:
+                alpha, rgb = hit
+            else:
+                self._request_matte(f, rgb, alpha)
         if self.view_mode == "matte":
             return (alpha * 255).astype(np.uint8)
         if self._bg_source is None:
@@ -802,6 +826,7 @@ class MainWindow(QMainWindow):
             return
         self._checkpoint(("Tick" if keep else "Untick") if label == o.label else "Rename")
         o.keep, o.label = keep, label
+        self._masks_changed()
         self._update_guide()
         self._refresh_timeline()
         self.render()
@@ -902,7 +927,59 @@ class MainWindow(QMainWindow):
         e.grow = float(self.grow.value())
         e.feather = self.feather.value() / 2.0
         e.temporal = self.smooth.value() / 100.0
+        self._masks_changed()
         self.render()
+
+    # -- soft edges ------------------------------------------------------------------
+
+    def _masks_changed(self) -> None:
+        """What's kept, or how its edges look, changed: earlier soft-edge previews are stale."""
+        self._mask_version += 1
+        self._matte_cache.clear()
+
+    def _hair_toggled(self, on: bool) -> None:
+        from .. import matting
+
+        if self.project is None:
+            return
+        if on and not matting.model_cached():
+            ans = QMessageBox.question(
+                self, "Soft edges",
+                f"Soft edges use the ViTMatte model ({matting.MODEL_SIZE}, {matting.LICENSE} licence), "
+                "downloaded once from Hugging Face. Download it now?")
+            if ans != QMessageBox.Yes or not self._can_prompt():
+                self.hair.blockSignals(True)
+                self.hair.setChecked(False)
+                self.hair.blockSignals(False)
+                return
+            self._start_busy("matting_download", "Downloading the soft-edge model…")
+            self._req("matting_download")
+            return
+        self.project.edges.hair = on
+        self._masks_changed()
+        self.render()
+
+    def _request_matte(self, frame: int, rgb, alpha) -> None:
+        job = (frame, self._mask_version, rgb.copy(), alpha.astype(np.float32))
+        if self._matte_pending:
+            self._matte_next = job  # only the latest frame is worth doing next
+            return
+        self._matte_pending = True
+        self.request.emit("matte_preview", job)
+
+    def _on_matte_preview(self, result) -> None:
+        frame, version, alpha, rgb = result
+        self._matte_pending = False
+        if alpha is not None and version == self._mask_version:
+            self._matte_cache[(frame, version)] = (alpha, rgb)
+            while len(self._matte_cache) > 24:
+                self._matte_cache.pop(next(iter(self._matte_cache)))
+        nxt, self._matte_next = self._matte_next, None
+        if nxt is not None and nxt[1] == self._mask_version and (nxt[0], nxt[1]) not in self._matte_cache:
+            self._matte_pending = True
+            self.request.emit("matte_preview", nxt)
+        if frame == self.frame:
+            self.render()
 
     def _bg_changed(self):
         if self.project is None:
@@ -1388,6 +1465,16 @@ class MainWindow(QMainWindow):
     def _on_finished(self, op: str, result):
         if op == "open":
             return
+        if op == "matte_preview":  # not a job either
+            self._on_matte_preview(result)
+            return
+        if op == "matting_download":
+            self._end_busy()
+            self.project.edges.hair = True
+            self._masks_changed()
+            self.statusBar().showMessage("Soft edges are on. They're used when saving.", 6000)
+            self.render()
+            return
         if op == "save":  # not a job: its reply mustn't end one that started since
             if self.busy is None:
                 self.statusBar().showMessage(f"Saved {result}", 3000)
@@ -1403,6 +1490,9 @@ class MainWindow(QMainWindow):
             self.request.emit("download", (self.project.backend,))
             return
         self._end_busy()
+        if op in ("find", "click", "box", "similar", "delete", "merge", "clear_keyframe", "track",
+                  "finish", "restore"):
+            self._masks_changed()
         if op == "load":
             self.model_ready = True
             self._update_guide()
@@ -1490,6 +1580,14 @@ class MainWindow(QMainWindow):
         self.render()
 
     def _on_failed(self, op: str, message: str):
+        if op == "matte_preview":  # the preview stays as it was; the log has the details
+            self._matte_pending = False
+            self.statusBar().showMessage(f"Soft-edge preview failed: {message}", 8000)
+            return
+        if op == "matting_download":
+            self.hair.blockSignals(True)
+            self.hair.setChecked(False)
+            self.hair.blockSignals(False)
         self._end_busy()
         what = {"finish": "Removing the background", "export": "Saving", "track": "Tracking",
                 "batch": "Removing the background from the folder",
@@ -1526,6 +1624,7 @@ class MainWindow(QMainWindow):
             d.setValue(min(done, max(1, total)))
 
     def _on_frame_written(self, idx: int):
+        self._matte_cache.pop((idx, self._mask_version), None)
         if idx == self.frame:
             self.render()
         if not self._refresh_timer.isActive() and time.monotonic() - self._last_timeline > 0.5:

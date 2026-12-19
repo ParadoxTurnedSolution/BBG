@@ -444,3 +444,35 @@ def test_undo_and_redo_in_the_window(app, tmp_path, no_dialogs):
     _wait(app, win, timeout=120)
     assert not win.a_undo.isEnabled() and win.a_undo.text() == "Undo"
     win.close()
+
+
+def test_soft_edges_option(app, tmp_path, no_dialogs, monkeypatch):
+    from bbg import matting
+    from bbg.project import Project
+
+    win, clip = _window(app, tmp_path, n_frames=10)
+    win.load_project(Project.create(tmp_path / "clip.bbg", clip))
+    _wait(app, win)
+    if not matting.available():  # the Mac build, or a machine without PyTorch
+        assert not win.hair.isEnabled() and "PyTorch" in win.hair.toolTip()
+        win.close()
+        return
+    from matting_tiny import make_tiny_matter
+
+    win.engine.matter = make_tiny_matter()
+    monkeypatch.setattr(matting, "model_cached", lambda: True)
+    win.find_edit.setText("ball")
+    win._on_find()
+    _wait(app, win)
+    win.hair.setChecked(True)
+    assert win.project.edges.hair
+    win._select_view("result")
+    win.render()
+    import time
+
+    t0 = time.monotonic()
+    while (win.frame, win._mask_version) not in win._matte_cache and time.monotonic() - t0 < 30:
+        app.processEvents()
+        time.sleep(0.02)
+    assert (win.frame, win._mask_version) in win._matte_cache
+    win.close()

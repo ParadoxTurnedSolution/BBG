@@ -77,13 +77,37 @@ def check_format(project: Project, fmt: str) -> None:
                          "(colour, image, blur or video) or an alpha format")
 
 
+def _soft_edges(project: Project, matter, rep: ExportReport):
+    """The matting model when soft edges are on and can run, else None (with a warning)."""
+    if not project.edges.hair:
+        return None
+    from . import matting
+
+    if matter is not None:
+        return matter
+    if not matting.available():
+        rep.warnings.append("soft edges need PyTorch, which this BBG doesn't have: saved with normal edges")
+        return None
+    if not matting.model_cached():
+        matting.download()
+    return matting.Matter().load()
+
+
+def _apply_soft(matter, frame, alpha):
+    """Soft edges, and the foreground's own colours where they're soft."""
+    from .matting import estimate_foreground
+
+    alpha = matter.refine(frame, alpha)
+    return estimate_foreground(frame, alpha), alpha
+
+
 def export(project: Project, out_path: str, fmt: str,
            on_progress: Callable[[int, int], None] | None = None,
            cancel: threading.Event | None = None,
-           start: int = 0, end: int | None = None) -> ExportReport:
+           start: int = 0, end: int | None = None, matter=None) -> ExportReport:
     check_format(project, fmt)
     if project.is_photo:
-        return _export_photo(project, out_path, fmt)
+        return _export_photo(project, out_path, fmt, matter)
     spec = FORMATS[fmt]
     info = project.info
     if start == 0 and end is None:
@@ -97,6 +121,7 @@ def export(project: Project, out_path: str, fmt: str,
     rep = ExportReport(path=str(out_path), format=fmt)
     if not kept:
         rep.warnings.append("no objects are kept: the result is empty")
+    matter = _soft_edges(project, matter, rep)
     cancel = cancel or threading.Event()
     t0 = time.perf_counter()
     reader = project.reader()
@@ -123,6 +148,8 @@ def export(project: Project, out_path: str, fmt: str,
                 nxt, _ = unions.get(idx + 1)
                 cur = temporal_blend(prev, cur, nxt, s.temporal)
             alpha = refine_alpha(cur, frame, s)
+            if matter is not None:
+                frame, alpha = _apply_soft(matter, frame, alpha)
             if fmt == "matte":
                 scale = 65535.0 if deep else 255.0
                 img = np.clip(alpha * scale + 0.5, 0, scale).astype(np.uint16 if deep else np.uint8)
@@ -147,7 +174,7 @@ def export(project: Project, out_path: str, fmt: str,
     return rep
 
 
-def _export_photo(project: Project, out_path: str, fmt: str) -> ExportReport:
+def _export_photo(project: Project, out_path: str, fmt: str, matter=None) -> ExportReport:
     """One picture at full size: the kept objects over the background (or
     see-through, for a PNG with no background)."""
     import cv2
@@ -164,6 +191,9 @@ def _export_photo(project: Project, out_path: str, fmt: str) -> ExportReport:
         frame = reader.frame(0)
     alpha = refine_alpha(union([project.cache.get(o, 0) for o in kept], project.work_size), frame,
                          replace(project.edges, temporal=0.0))
+    matter = _soft_edges(project, matter, rep)
+    if matter is not None:
+        frame, alpha = _apply_soft(matter, frame, alpha)
     bg = BackgroundSource(project.background, info.size)
     try:
         background = bg.frame(0, frame)
