@@ -408,11 +408,11 @@ python3.12 -m venv .venv && source .venv/bin/activate && pip install -e ".[sam3,
 ```
 
 Windows (PowerShell), with a GPU build of PyTorch first (PyPI's Windows
-torch is CPU-only; pick the CUDA build your driver supports, e.g. `cu128`,
+torch is CPU-only; pick the CUDA build your driver supports, e.g. `cu126` for a CUDA 12 driver or `cu132` for CUDA 13.2,
 or `xpu` for Intel Arc):
 
 ```powershell
-py -3.12 -m venv .venv; .venv\Scripts\python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu128; .venv\Scripts\python -m pip install -e ".[sam3,gui,dev]"
+py -3.12 -m venv .venv; .venv\Scripts\python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cu126; .venv\Scripts\python -m pip install -e ".[sam3,gui,dev]"
 ```
 
 The `sam3` extra installs MLX and mlx-vlm on macOS, and PyTorch and
