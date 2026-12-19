@@ -336,6 +336,9 @@ in the Remove background window) offers every format:
 
 ## Update or uninstall on a Mac
 
+**Help → Check for updates…** in BBG says whether there's a newer version
+(when BBG's GitHub page is public).
+
 **To update**, do the same as installing:
 
 1. Download BBG again ([step 1](#step-1--download-bbg)), so that a fresh `BBG-main` folder is in Downloads.
@@ -367,7 +370,14 @@ the new version, so Spotlight and the Dock open the new one.
 
 ## Update or uninstall on Windows
 
-**To update**, do the same as installing: download and run
+**To update**, choose **Help → Check for updates…** in BBG. If there's a
+newer version, click **Update now**: BBG downloads the new setup program,
+starts it and closes. (BBG also checks once a day by itself, and only says
+something when there's a new version.) If BBG's GitHub page is private, BBG
+can't see it without your sign-in, so it opens the download page in your
+browser instead: run the BBG-Setup.exe it downloads.
+
+Or, by hand, do the same as installing: download and run
 [BBG-Setup.exe](https://github.com/ParadoxTurnedSolution/BBG/releases/latest/download/BBG-Setup.exe)
 again (or download BBG again, [Windows step 1](#windows-step-1--download-bbg),
 and paste the same line into PowerShell).

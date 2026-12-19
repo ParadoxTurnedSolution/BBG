@@ -216,6 +216,15 @@ Set-Location $here
 Get-ChildItem -Recurse -File $here -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -notlike "$here\.venv\*" } |
     Unblock-File -ErrorAction SilentlyContinue
+# When this copy was installed (and, from BBG-Setup.exe, which commit it is),
+# for Help > Check for updates.
+$buildInfo = Join-Path $here 'src\bbg\build_info.json'
+$info = @{}
+if (Test-Path $buildInfo) {
+    try { (Get-Content $buildInfo -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $info[$_.Name] = $_.Value } } catch { }
+}
+$info['installed'] = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+[IO.File]::WriteAllText($buildInfo, ($info | ConvertTo-Json))
 
 # -- 3. BBG -------------------------------------------------------------------------------
 

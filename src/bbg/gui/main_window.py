@@ -142,6 +142,8 @@ class ExportDialog(QDialog):
 
 class MainWindow(QMainWindow):
     request = Signal(str, object)
+    update_checked = Signal(object, bool)  # update.Latest or None, asked by the user?
+    setup_downloaded = Signal(object, str)  # path or None, error
 
     def __init__(self, backend: str | None = None):
         super().__init__()
@@ -180,6 +182,8 @@ class MainWindow(QMainWindow):
         self.engine.frame_written.connect(self._on_frame_written)
         self.engine.needs_login.connect(self._on_needs_login)
         self.engine.batch_progress.connect(self._on_batch_progress)
+        self.update_checked.connect(self._on_update_checked)
+        self.setup_downloaded.connect(self._on_setup_downloaded)
         self.thread.start()
 
         self._build()
@@ -223,6 +227,8 @@ class MainWindow(QMainWindow):
         help_menu = self.menuBar().addMenu("&Help")
         action("How to use BBG", self.show_help, "F1", help_menu)
         action("Show BBG's log file", self.show_log, None, help_menu)
+        help_menu.addSeparator()
+        self.a_update = action("Check for updates…", lambda: self.check_updates(manual=True), None, help_menu)
 
         tb = QToolBar("Main")
         tb.setMovable(False)
@@ -931,6 +937,104 @@ class MainWindow(QMainWindow):
                 b.video_path = p
         self._bg_source = None
         self.render()
+
+    # -- updates ------------------------------------------------------------------------
+
+    def check_updates(self, manual: bool = False) -> None:
+        """Ask GitHub, off the UI thread; the answer arrives on update_checked."""
+        import threading
+
+        from .. import update
+
+        if not manual:
+            last = float(settings().value("update/last_check", 0) or 0)
+            if time.time() - last < 24 * 3600:
+                return
+        settings().setValue("update/last_check", time.time())
+        if manual:
+            self.statusBar().showMessage("Checking for updates…")
+        threading.Thread(target=lambda: self.update_checked.emit(update.latest(), manual), daemon=True).start()
+
+    def _on_update_checked(self, latest, manual: bool) -> None:
+        from .. import update
+
+        info = update.build_info()
+        is_newer = update.newer(info, latest)
+        if is_newer and not manual:  # a quiet note, no dialog
+            self.a_update.setText("Update BBG (a new version is out)…")
+            self.statusBar().showMessage("A newer BBG is available: Help → Update BBG.", 15000)
+            return
+        if not manual:
+            return
+        self.statusBar().clearMessage()
+        box = QMessageBox(self)
+        box.setWindowTitle("Updates")
+        if is_newer:
+            box.setText(f"A newer BBG is available (from {latest.date:%d %b %Y}: {latest.message}).\n\n"
+                        f"This copy: {update.describe_copy(info)}.")
+            go = box.addButton("Update now" if update.can_self_update() else "Show how to update",
+                               QMessageBox.AcceptRole)
+            box.addButton("Later", QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() is go:
+                self._update_now()
+        elif is_newer is False:
+            box.setText(f"You have the latest BBG ({update.describe_copy(info)}).")
+            box.exec()
+        else:
+            box.setText("BBG couldn't check for updates. This computer may be offline, or BBG's page on "
+                        "GitHub may be private (then only your browser, signed in, can see it).")
+            go = box.addButton("Open the download page", QMessageBox.AcceptRole)
+            box.addButton("Close", QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() is go:
+                self._open_url(update.SETUP_URL if update.can_self_update() else update.UPDATE_HELP)
+
+    def _open_url(self, url: str) -> None:
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+
+        QDesktopServices.openUrl(QUrl(url))
+
+    def _update_now(self) -> None:
+        import tempfile
+        import threading
+
+        from .. import update
+
+        if not update.can_self_update():
+            self._open_url(update.UPDATE_HELP)
+            return
+        if self.busy is not None:
+            QMessageBox.information(self, "Updates", "Wait for BBG to finish, then update.")
+            return
+        dest = Path(tempfile.gettempdir()) / "BBG-Setup.exe"
+        self.statusBar().showMessage("Downloading the new BBG…")
+
+        def work():
+            try:
+                self.setup_downloaded.emit(update.download_setup(dest), "")
+            except Exception as e:
+                self.setup_downloaded.emit(None, str(e))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _on_setup_downloaded(self, path, error: str) -> None:
+        import subprocess
+
+        from .. import update
+
+        if path is None:  # e.g. a private page: the browser, signed in, can fetch it
+            QMessageBox.information(
+                self, "Updates", "BBG couldn't download the update itself, so your browser will. When it "
+                "has downloaded, close BBG and double-click BBG-Setup.exe.\n\n" f"({error})")
+            self._open_url(update.SETUP_URL)
+            return
+        if self.project is not None:
+            self.request.emit("save", ())
+        subprocess.Popen([str(path)], close_fds=True)
+        self.statusBar().showMessage("The BBG installer is starting; BBG closes now.")
+        QTimer.singleShot(1500, self.close)
 
     # -- undo and redo ------------------------------------------------------------------
 

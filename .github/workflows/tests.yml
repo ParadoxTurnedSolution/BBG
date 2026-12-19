@@ -139,6 +139,8 @@ jobs:
           New-Item -ItemType Directory -Force build | Out-Null
           git archive --format=zip --prefix=BBG-main/ -o build\src.zip HEAD
           Expand-Archive build\src.zip build -Force
+          $built = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+          [IO.File]::WriteAllText("$PWD\build\BBG-main\src\bbg\build_info.json", (@{ commit = $env:GITHUB_SHA; built = $built } | ConvertTo-Json))
           $version = (python -c "import bbg; print(bbg.__version__)").Trim()
           & $iscc "/DSourceDir=$PWD\build\BBG-main" "/DAppVersion=$version" windows\BBG-Setup.iss
           if ($LASTEXITCODE) { throw "ISCC failed" }

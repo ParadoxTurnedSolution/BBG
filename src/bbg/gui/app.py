@@ -171,6 +171,7 @@ def main(argv: list[str] | None = None) -> int:
         # A video dropped on the shortcut (Windows), or named on the command line.
         QTimer.singleShot(0, lambda: win.open_path(str(Path(a.path).resolve())))
     QTimer.singleShot(0, lambda: app.deliver_to(win.open_path))
+    QTimer.singleShot(5000, win.check_updates)  # at most once a day, quietly
     return app.exec()
 
 
