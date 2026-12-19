@@ -167,6 +167,16 @@ class Engine(QObject):
         self.project.save()
         return obj_id
 
+    def op_restore(self, snap):
+        """Undo or redo: put a snapshot back (bbg.undo)."""
+        from ..undo import restore
+
+        restore(self.project, snap)
+        if self.sel is not None:
+            self.sel.forget_clicks()
+        self.project.save()
+        return snap.label
+
     def op_save(self):
         self.project.save()
         return str(self.project.root)

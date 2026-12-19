@@ -9,6 +9,7 @@ import pytest
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+from PySide6.QtCore import Qt  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 pytestmark = pytest.mark.gui
@@ -395,4 +396,51 @@ def test_photo_in_the_window(app, tmp_path, no_dialogs, monkeypatch):
     [rep] = done
     rgba = cv2.imread(rep.path, cv2.IMREAD_UNCHANGED)
     assert rgba.shape[2] == 4 and 0 < (rgba[..., 3] > 127).mean() < 0.5
+    win.close()
+
+
+def test_undo_and_redo_in_the_window(app, tmp_path, no_dialogs):
+    from bbg.project import Project
+
+    win, clip = _window(app, tmp_path, n_frames=20)
+    win.load_project(Project.create(tmp_path / "clip.bbg", clip))
+    _wait(app, win)
+    assert not win.a_undo.isEnabled() and not win.a_redo.isEnabled()
+
+    for word in ("ball", "box"):
+        win.find_edit.setText(word)
+        win._on_find()
+        _wait(app, win)
+    win.find_edit.setText("unicorn")  # finds nothing: nothing to undo
+    win._on_find()
+    _wait(app, win)
+    labels = lambda: sorted(o.label for o in win.project.objects.values())  # noqa: E731
+    assert labels() == ["ball 1", "box 1"] and win.a_undo.text() == "Undo Find 'box'"
+
+    win.undo()
+    _wait(app, win)
+    assert labels() == ["ball 1"] and win.a_redo.text() == "Redo Find 'box'"
+    win.redo()
+    _wait(app, win)
+    assert labels() == ["ball 1", "box 1"]
+
+    win.selected = next(o.id for o in win.project.objects.values() if o.label == "box 1")
+    win._delete_selected()
+    _wait(app, win)
+    assert labels() == ["ball 1"]
+    win.a_undo.trigger()  # Ctrl+Z
+    _wait(app, win)
+    assert labels() == ["ball 1", "box 1"] and "Track again" in win.statusBar().currentMessage()
+
+    item = win.objects.item(0)
+    item.setCheckState(Qt.Unchecked)  # untick
+    assert win.a_undo.text().startswith("Undo Untick")
+    win.undo()
+    _wait(app, win)
+    assert all(o.keep for o in win.project.objects.values())
+    assert win.objects.item(0).checkState() == Qt.Checked
+
+    win.track()  # tracking ends the history
+    _wait(app, win, timeout=120)
+    assert not win.a_undo.isEnabled() and win.a_undo.text() == "Undo"
     win.close()

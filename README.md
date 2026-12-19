@@ -300,6 +300,13 @@ then shows the **Result**. Use the controls under the picture to look through it
 | The **timeline** | One coloured bar per object, showing where it is in the clip. Click anywhere on it to jump there |
 | **Show:** Selection / Result / Matte | What's kept in colour / the finished picture / black and white |
 
+**Undo and redo:** **Edit → Undo** (**Ctrl+Z**, **⌘Z** on a Mac) takes back
+the last change to what's kept (a find, a click, a box, a delete, a merge,
+a tick, a rename, the marks); **Redo** (**Ctrl+Y**, **⌘⇧Z**) puts it back.
+The history starts again after each Track, because tracking redraws every
+frame. Undoing a delete brings the object back with its keyframes; the
+next Track fills in the rest.
+
 **To fix a mistake**, go to a frame where it's wrong, select the object in
 the list, and click on the parts it missed (⌥ Option-click or Alt-click for
 parts it shouldn't have). Press **▶ Track** again: only the part of the clip

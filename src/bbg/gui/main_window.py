@@ -42,6 +42,13 @@ from .viewer import Viewer, to_qimage
 
 ALT = "⌥ Option" if sys.platform == "darwin" else "Alt"
 LONG_JOB = 30.0  # seconds: longer jobs end with a notification
+UNDO_STEPS = 30
+
+
+def plan_needed(project) -> bool:
+    from ..tracking import plan
+
+    return bool(plan(project))
 HOW_TO = (
     "<b>1. Choose a video.</b> Drag it onto BBG's window, or press Choose a video.<br><br>"
     "<b>2. Say what to keep.</b> Type it in the box on the right (person, dog, red car…) "
@@ -159,6 +166,9 @@ class MainWindow(QMainWindow):
         self._finish_tracks = False
         self._busy_t0 = time.monotonic()
         self._tray = None
+        self._undo: list = []
+        self._redo: list = []
+        self._history_message = ""
 
         self.engine = Engine()
         self.thread = QThread(self)
@@ -207,6 +217,9 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         quit_action = action("Quit", self.close, "Ctrl+Q", file_menu)
         quit_action.setMenuRole(QAction.QuitRole)
+        edit_menu = self.menuBar().addMenu("&Edit")
+        self.a_undo = action("Undo", self.undo, QKeySequence.Undo, edit_menu)
+        self.a_redo = action("Redo", self.redo, QKeySequence.Redo, edit_menu)
         help_menu = self.menuBar().addMenu("&Help")
         action("How to use BBG", self.show_help, "F1", help_menu)
         action("Show BBG's log file", self.show_log, None, help_menu)
@@ -553,6 +566,7 @@ class MainWindow(QMainWindow):
         self._refresh_objects()
         self._refresh_timeline()
         self._show_trim()
+        self._clear_history()
         self.show_frame(0)
         self.find_edit.setFocus()
         if p.is_photo:
@@ -777,9 +791,11 @@ class MainWindow(QMainWindow):
         o = self.project.objects.get(it.data(Qt.UserRole))
         if o is None:
             return
-        o.keep = it.checkState() == Qt.Checked
-        if it.text().strip():
-            o.label = it.text().strip()
+        keep, label = it.checkState() == Qt.Checked, it.text().strip() or o.label
+        if (keep, label) == (o.keep, o.label):
+            return
+        self._checkpoint(("Tick" if keep else "Untick") if label == o.label else "Rename")
+        o.keep, o.label = keep, label
         self._update_guide()
         self._refresh_timeline()
         self.render()
@@ -807,6 +823,7 @@ class MainWindow(QMainWindow):
         text = self.find_edit.text().strip()
         if text and self._can_prompt():
             self._start_busy("find", f"Finding '{text}'…")
+            self._checkpoint(f"Find '{text}'")
             self._req("find", self.frame, text)
 
     def _on_click(self, x, y, positive):
@@ -817,6 +834,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage(f"{ALT}-click subtracts from the selected object: select one first", 4000)
             return
         self._start_busy("click", "Segmenting…")
+        self._checkpoint("Click")
         self._req("click", self.frame, x, y, positive, obj)
 
     def _on_box(self, x1, y1, x2, y2):
@@ -824,14 +842,17 @@ class MainWindow(QMainWindow):
             return
         if self.similar_action.isChecked():
             self._start_busy("similar", "Finding look-alikes…")
+            self._checkpoint("Find look-alikes")
             self._req("similar", self.frame, (x1, y1, x2, y2))
         else:
             self._start_busy("box", "Segmenting…")
+            self._checkpoint("Box")
             self._req("box", self.frame, (x1, y1, x2, y2), None)
 
     def _delete_selected(self):
         if self.selected is not None and self._can_prompt():
             self._start_busy("delete", "Deleting…")
+            self._checkpoint("Delete")
             self._req("delete", self.selected)
 
     def _merge_selected(self):
@@ -849,6 +870,7 @@ class MainWindow(QMainWindow):
             return
         dst = next(o for o in others if o.label == label)
         self._start_busy("merge", "Merging…")
+        self._checkpoint("Merge")
         self._req("merge", src.id, dst.id)
 
     def _clear_keyframe(self):
@@ -858,6 +880,7 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("The selected object has no keyframe on this frame", 4000)
             return
         self._start_busy("clear_keyframe", "Removing keyframe…")
+        self._checkpoint("Undo the fix")
         self._req("clear_keyframe", self.frame, self.selected)
 
     # -- settings ------------------------------------------------------------------
@@ -909,6 +932,46 @@ class MainWindow(QMainWindow):
         self._bg_source = None
         self.render()
 
+    # -- undo and redo ------------------------------------------------------------------
+
+    def _checkpoint(self, label: str) -> None:
+        """Before an edit: remember how things were, for Undo."""
+        from ..undo import snapshot
+
+        self._undo.append(snapshot(self.project, label))
+        del self._undo[:-UNDO_STEPS]
+        self._redo.clear()
+        self._show_undo()
+
+    def _clear_history(self) -> None:
+        self._undo.clear()
+        self._redo.clear()
+        self._show_undo()
+
+    def _show_undo(self) -> None:
+        idle = self.busy is None and self.project is not None
+        self.a_undo.setEnabled(idle and bool(self._undo))
+        self.a_redo.setEnabled(idle and bool(self._redo))
+        self.a_undo.setText(f"Undo {self._undo[-1].label}" if self._undo else "Undo")
+        self.a_redo.setText(f"Redo {self._redo[-1].label}" if self._redo else "Redo")
+
+    def undo(self):
+        self._step_history(self._undo, self._redo, "Undid")
+
+    def redo(self):
+        self._step_history(self._redo, self._undo, "Redid")
+
+    def _step_history(self, take: list, keep: list, verb: str) -> None:
+        from ..undo import snapshot
+
+        if not take or not self._can_prompt():
+            return
+        snap = take.pop()
+        keep.append(snapshot(self.project, snap.label))
+        self._history_message = f"{verb} {snap.label}"
+        self._start_busy("restore", f"{verb[:-1]}ing {snap.label}…")
+        self._req("restore", snap)
+
     # -- the part of the video used ----------------------------------------------------
 
     def mark_start(self):
@@ -926,6 +989,7 @@ class MainWindow(QMainWindow):
     def _set_trim(self, first, last):
         if not self._can_prompt():
             return
+        self._checkpoint("Marks")
         self.project.set_trim(first, last)
         self._show_trim()
         self._req("save")
@@ -1210,6 +1274,7 @@ class MainWindow(QMainWindow):
         self.a_open_project.setEnabled(idle)
         self.a_cancel.setEnabled(self.busy in ("track", "export", "finish", "batch"))
         self.a_batch.setEnabled(idle)
+        self._show_undo()
         for w in (self.find_button, self.find_edit, self.delete_button, self.more_objects,
                   self.remove_button):
             w.setEnabled(has and idle)
@@ -1244,6 +1309,9 @@ class MainWindow(QMainWindow):
             self.new_button.setChecked(False)
         elif op in ("find", "similar"):
             n = len(result)
+            if not n and self._undo:
+                self._undo.pop()  # nothing changed: nothing to undo
+                self._show_undo()
             if n:
                 self.statusBar().showMessage(f"Found {n} new object(s)", 5000)
                 self.selected = result[0]
@@ -1259,8 +1327,17 @@ class MainWindow(QMainWindow):
         elif op == "merge":
             self.selected = result
             self.statusBar().showMessage("Merged. Track again to re-track around its keyframes.", 8000)
+        elif op == "restore":
+            if self.selected not in self.project.objects:
+                self.selected = None
+            self._show_trim()
+            msg = self._history_message
+            if plan_needed(self.project):
+                msg += ". Track again (or Remove background) to fill in the frames it changed."
+            self.statusBar().showMessage(msg, 8000)
         elif op == "track":
             r = result
+            self._clear_history()  # tracking rewrote the masks: earlier states can't come back cheaply
             self._remember_speeds(track=r)
             if not r.cancelled:
                 self._maybe_notify("BBG has finished tracking", "Press Play to check the result.")
@@ -1291,6 +1368,7 @@ class MainWindow(QMainWindow):
             if self.project is None:
                 return
         elif op == "finish":
+            self._clear_history()  # tracking rewrote the masks
             if result.export is None or result.export.cancelled:
                 self.statusBar().showMessage(
                     "Cancelled." + (" The saved file is incomplete." if result.export else ""), 8000)
