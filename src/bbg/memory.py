@@ -58,7 +58,10 @@ def process_footprint(pid: int | None = None) -> int:
 
 
 def swap_used() -> int:
-    return int(psutil.swap_memory().used)
+    try:
+        return int(psutil.swap_memory().used)
+    except Exception:  # Windows reads this from performance counters, which can be disabled
+        return 0
 
 
 def mlx_peak() -> int | None:

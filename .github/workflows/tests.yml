@@ -25,7 +25,7 @@ jobs:
           pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -e ".[sam3,gui,dev]"
       - name: Tests (the slow SAM 3.1 MLX tests are excluded)
-        run: QT_QPA_PLATFORM=offscreen pytest
+        run: QT_QPA_PLATFORM=offscreen pytest -rs
 
   windows:
     runs-on: windows-latest
@@ -42,7 +42,7 @@ jobs:
           python -m pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu
           python -m pip install -e ".[sam3,gui,dev]"
       - name: Tests
-        run: python -m pytest
+        run: python -m pytest -rs
 
       # What a user does: download the ZIP, paste the README's install line.
       - name: Installer, as the README describes it

@@ -184,7 +184,7 @@ scrolls past for 10 to 20 minutes; that's normal. It shows its progress as
 may be used freely, but not for military or weapons purposes. To accept, type
 **y** and press **Enter**. If it then asks for a token, paste the one from
 step 1 with **right-click** and press **Enter**. The token doesn't show as
-you paste it; that's normal. Then wait for the download (about 3.5 GB).
+you paste it; that's normal. Then wait for the download (about 3.4 GB).
 
 **It's finished when it says `Done: BBG is installed.`** BBG then opens by
 itself. **Close the PowerShell window**: BBG doesn't need it, and you won't
@@ -319,7 +319,7 @@ untouched.
 
 A window opens and asks two questions: whether to remove BBG (press
 **Enter**), and whether to delete the downloaded model too (type **y** to
-free 3.5 GB). It removes BBG, its Start menu and Desktop icons, and its log.
+free 3.4 GB). It removes BBG, its Start menu and Desktop icons, and its log.
 Your videos and the `.bbg` folders next to them are left alone.
 
 ---

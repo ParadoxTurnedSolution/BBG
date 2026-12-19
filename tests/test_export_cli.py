@@ -1,4 +1,5 @@
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -62,8 +63,9 @@ def test_untracked_warning(project, backend, tmp_path):
 
 
 def _cli(*args):
+    env = {**os.environ, "PYTHONPATH": str(ROOT / "src")}
     return subprocess.run([sys.executable, "-m", "bbg.cli", *args], capture_output=True, text=True,
-                          cwd=ROOT, env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin"})
+                          cwd=ROOT, env=env)
 
 
 def test_cli_track_and_export(clip, tmp_path):

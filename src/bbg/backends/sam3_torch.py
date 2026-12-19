@@ -41,7 +41,7 @@ from .base import Detection, ObjectResult
 MODEL_ID = "facebook/sam3"
 MODEL_PAGE = f"https://huggingface.co/{MODEL_ID}"
 MODEL_NAME = "SAM 3"
-MODEL_SIZE = "about 3.5 GB"
+MODEL_SIZE = "about 3.4 GB"
 GATED = True  # needs a Hugging Face account that has accepted Meta's terms
 TRANSFORMERS_VERSION = "5.27.1"
 SAM_LICENSE_URL = "https://github.com/facebookresearch/sam3/blob/main/LICENSE"
@@ -201,10 +201,10 @@ class Sam3TorchBackend:
         # bfloat16 where the GPU has it; float32 on the CPU (bf16 there is slow).
         self.dtype = torch.bfloat16 if self.device in ("cuda", "xpu") else torch.float32
         if self.model is None:
-            from transformers import Sam3Processor, Sam3VideoModel
+            from transformers import Sam3VideoModel, Sam3VideoProcessor
 
-            self.model = Sam3VideoModel.from_pretrained(self.model_id, torch_dtype=self.dtype)
-            self.processor = Sam3Processor.from_pretrained(self.model_id)
+            self.model = Sam3VideoModel.from_pretrained(self.model_id, dtype=self.dtype)
+            self.processor = Sam3VideoProcessor.from_pretrained(self.model_id)
         self.model = self.model.to(self.device, dtype=self.dtype).eval()
         self.S = int(self.model.tracker_model.config.image_size)
         self._dummy_frame = torch.zeros(1, 3, 1, 1, dtype=self.dtype)
@@ -247,7 +247,8 @@ class Sam3TorchBackend:
         import torch
 
         if phrase not in frame.text_cache:
-            t = self.processor(text=phrase, return_tensors="pt")
+            # As transformers' SAM 3 processors do: 32 tokens, padded.
+            t = self.processor.tokenizer(phrase, return_tensors="pt", padding="max_length", max_length=32)
             ids = t["input_ids"].to(self.device)
             mask = t["attention_mask"].to(self.device)
             with torch.inference_mode():
@@ -343,12 +344,18 @@ class Sam3TorchBackend:
         return stats
 
 
-def model_cached(model_id: str = MODEL_ID) -> bool:
-    try:
-        from huggingface_hub import snapshot_download
+# The repository also holds Meta's original checkpoint (sam3.pt, another
+# 3.4 GB); transformers needs only these.
+_FILES = ["*.json", "*.txt", "model.safetensors"]
 
-        snapshot_download(model_id, local_files_only=True)
-        return True
+
+def model_cached(model_id: str = MODEL_ID) -> bool:
+    """Whether the weights are fully downloaded (no network access)."""
+    try:
+        from huggingface_hub import try_to_load_from_cache
+
+        return all(isinstance(try_to_load_from_cache(model_id, f), str)
+                   for f in ("config.json", "model.safetensors", "tokenizer.json"))
     except Exception:
         return False
 
@@ -356,4 +363,4 @@ def model_cached(model_id: str = MODEL_ID) -> bool:
 def download(model_id: str = MODEL_ID) -> str:
     from huggingface_hub import snapshot_download
 
-    return snapshot_download(model_id)
+    return snapshot_download(model_id, allow_patterns=_FILES)

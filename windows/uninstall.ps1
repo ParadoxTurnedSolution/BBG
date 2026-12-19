@@ -55,7 +55,7 @@ Write-Host "  OK  Removed BBG from the Start menu, the Desktop and Settings > Ap
 $hub = if ($env:HF_HOME) { Join-Path $env:HF_HOME 'hub' } else { Join-Path $env:USERPROFILE '.cache\huggingface\hub' }
 $model = Join-Path $hub 'models--facebook--sam3'
 if ((Test-Path $model) -and -not $Quiet) {
-    $answer = Read-Host "Also delete the downloaded SAM 3 model (about 3.5 GB)? [y/N]"
+    $answer = Read-Host "Also delete the downloaded SAM 3 model (about 3.4 GB)? [y/N]"
     if ($answer -match '^[yY]') {
         Remove-Item -Recurse -Force $model -ErrorAction SilentlyContinue
         Write-Host "  OK  Deleted the model" -ForegroundColor Green

@@ -95,8 +95,10 @@ function Get-TorchBuilds {
         $gpu = (Capture $smi.Source @('--query-gpu=name', '--format=csv,noheader')) -split "`n" | Select-Object -First 1
         if ($report -match 'CUDA Version:\s*([0-9]+)\.([0-9]+)') {
             $driverCuda = [int]$Matches[1] * 10 + [int]$Matches[2]
-            # CUDA builds of PyTorch, newest first; the driver must support the build's version.
-            $builds = @('cu132', 'cu130', 'cu129', 'cu128', 'cu126') | Where-Object { [int]$_.Substring(2) -le $driverCuda }
+            # CUDA builds of PyTorch, in order of the newest PyTorch each has for Windows
+            # (checked 2026-12-19: cu132 2.16, cu130 2.14, cu126 2.14, cu128 2.11; cu129
+            # stopped at 2.9). The driver must support the build's CUDA version.
+            $builds = @('cu132', 'cu130', 'cu126', 'cu128') | Where-Object { [int]$_.Substring(2) -le $driverCuda }
             if ($builds) { return @{ builds = @($builds) + 'cpu'; what = "NVIDIA $gpu" } }
             Warn "The NVIDIA driver is too old for PyTorch (it supports CUDA $($Matches[1]).$($Matches[2]))."
             Warn "Update it from nvidia.com/drivers, then run this again. Until then BBG uses the CPU (slow)."

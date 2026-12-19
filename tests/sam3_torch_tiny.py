@@ -11,22 +11,27 @@ which the tests use to check object order.
 import numpy as np
 
 
+class _StubTokenizer:
+    """No tokenizer download: every phrase is the same 4 tokens, padded to 32."""
+
+    def __call__(self, text, return_tensors="pt", padding=None, max_length=32, **_):
+        import torch
+
+        ids = torch.zeros((1, max_length), dtype=torch.long)
+        ids[0, :4] = torch.tensor([49406, 320, 1929, 49407])
+        mask = torch.zeros((1, max_length), dtype=torch.long)
+        mask[0, :4] = 1
+        return {"input_ids": ids, "attention_mask": mask}
+
+
 class _TinyProcessor:
-    """Sam3Processor without the tokenizer download: every phrase is the same 4 tokens."""
+    """What the backend uses of Sam3VideoProcessor: its image processor and tokenizer."""
 
     def __init__(self):
         from transformers.models.sam3.image_processing_sam3 import Sam3ImageProcessor
 
         self.image_processor = Sam3ImageProcessor()
-
-    def __call__(self, text=None, return_tensors="pt", **_):
-        import torch
-
-        ids = torch.zeros((1, 32), dtype=torch.long)
-        ids[0, :4] = torch.tensor([49406, 320, 1929, 49407])
-        mask = torch.zeros((1, 32), dtype=torch.long)
-        mask[0, :4] = 1
-        return {"input_ids": ids, "attention_mask": mask}
+        self.tokenizer = _StubTokenizer()
 
 
 def tiny_backend():
