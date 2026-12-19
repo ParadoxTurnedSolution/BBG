@@ -11,3 +11,5 @@ venv/
 spike/reports/
 spike/clips/
 spike/gt/
+# Written by the installers (Help > Check for updates)
+src/bbg/build_info.json

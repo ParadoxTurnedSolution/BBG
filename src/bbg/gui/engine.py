@@ -40,6 +40,7 @@ class Engine(QObject):
     failed = Signal(str, str)  # op, message
     needs_login = Signal(str)  # the model download needs a Hugging Face sign-in; model name
     frame_written = Signal(int)
+    batch_progress = Signal(int, int, str, str, int, int)  # index, count, video, stage, done, total
 
     def __init__(self):
         super().__init__()
@@ -48,6 +49,7 @@ class Engine(QObject):
         self.backend_name: str | None = None
         self.sel: Selection | None = None
         self.cancel = threading.Event()
+        self.matter = None  # bbg.matting.Matter, loaded when soft edges are first used
 
     @Slot(str, object)
     def handle(self, op: str, args) -> None:
@@ -166,6 +168,38 @@ class Engine(QObject):
         self.project.save()
         return obj_id
 
+    def op_restore(self, snap):
+        """Undo or redo: put a snapshot back (bbg.undo)."""
+        from ..undo import restore
+
+        restore(self.project, snap)
+        if self.sel is not None:
+            self.sel.forget_clicks()
+        self.project.save()
+        return snap.label
+
+    def _matter(self):
+        from .. import matting
+
+        if self.matter is None and matting.available() and matting.model_cached():
+            self.matter = matting.Matter().load()
+        return self.matter
+
+    def op_matting_download(self):
+        from .. import matting
+
+        return matting.download()
+
+    def op_matte_preview(self, frame: int, version: int, rgb, alpha):
+        """Soft edges for the frame on screen, at preview size."""
+        from ..matting import estimate_foreground
+
+        m = self._matter()
+        if m is None:
+            return frame, version, None, None
+        soft = m.refine(rgb, alpha)
+        return frame, version, soft, estimate_foreground(rgb, soft)
+
     def op_save(self):
         self.project.save()
         return str(self.project.root)
@@ -180,14 +214,30 @@ class Engine(QObject):
         self.cancel.clear()
         return self._export(path, fmt)
 
-    def op_finish(self, path: str, fmt: str) -> FinishReport:
+    def op_finish(self, path: str, fmt: str, shape: str | None = None, max_mb: float | None = None) -> FinishReport:
         """Remove background in one go: track whatever isn't yet, then export."""
         self.cancel.clear()
         tracked = self._track() if plan(self.project) else None
         if self.cancel.is_set():
             return FinishReport(tracked, None)
         self.project.save()
-        return FinishReport(tracked, self._export(path, fmt))
+        return FinishReport(tracked, self._export(path, fmt, shape, max_mb))
+
+    def op_batch(self, name: str, videos, phrases, fmt: str, background, out_dir, download: bool):
+        """A folder of videos (bbg.batch), with the model this window uses."""
+        from ..batch import run_batch
+
+        self.cancel.clear()
+        if download:
+            from ..backends import sam3_module
+
+            m = sam3_module(name)
+            n = len(videos)
+            m.download(m.MODEL_ID, progress=lambda d, t: self.batch_progress.emit(
+                0, n, "", "downloading the model", d >> 20, max(1, t >> 20)))
+        self.op_load(name)
+        return run_batch(videos, phrases, fmt, background, self.backend, out_dir,
+                         progress=self.batch_progress.emit, cancel=self.cancel, backend_name=name)
 
     def _track(self) -> TrackReport:
         if self.backend is None:
@@ -202,11 +252,13 @@ class Engine(QObject):
                           on_frame=self.frame_written.emit)
         return tracker.run()
 
-    def _export(self, path: str, fmt: str):
+    def _export(self, path: str, fmt: str, shape: str | None = None, max_mb: float | None = None):
         t0 = time.perf_counter()
 
         def prog(done, total):
             dt = time.perf_counter() - t0
             self.progress.emit("export", done, total, done / dt if dt > 0 else 0.0)
 
-        return export(self.project, path, fmt, on_progress=prog, cancel=self.cancel)
+        matter = self._matter() if self.project.edges.hair else None
+        return export(self.project, path, fmt, on_progress=prog, cancel=self.cancel, matter=matter,
+                      shape=shape, max_mb=max_mb)

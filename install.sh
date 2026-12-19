@@ -183,6 +183,17 @@ fi
 .venv/bin/python -m pip install --upgrade --quiet pip
 .venv/bin/python -m pip install --upgrade -e ".$EXTRAS"
 echo "$HERE" >.venv/.bbg-home
+# When this copy was installed, for Help > Check for updates.
+.venv/bin/python - <<'PY'
+import json, pathlib, time
+p = pathlib.Path("src/bbg/build_info.json")
+try:
+    info = json.loads(p.read_text())
+except Exception:
+    info = {}
+info["installed"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+p.write_text(json.dumps(info, indent=1))
+PY
 if [ "$MAC_CHECK" = "1" ]; then
   # Files from a downloaded ZIP are "quarantined" by macOS. This folder is now trusted.
   xattr -dr com.apple.quarantine "$HERE" 2>/dev/null || true

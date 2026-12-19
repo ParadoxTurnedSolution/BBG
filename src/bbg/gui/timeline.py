@@ -1,5 +1,6 @@
 """The timeline: playhead, one bar per object where it is present, keyframes
-(diamonds) and flags (red marks). Click or drag to seek."""
+(diamonds), flags (red marks), and the part of the video used (the rest
+shaded, with a bracket at each end). Click or drag to seek."""
 
 from __future__ import annotations
 
@@ -23,6 +24,7 @@ class Timeline(QWidget):
         self.frame = 0
         self.rows: list[dict] = []  # {label, colour, keep, present (bool array), keyframes}
         self.flags: list = []
+        self.trim: tuple[int, int] | None = None
         self._update_height()
 
     def _update_height(self):
@@ -31,6 +33,10 @@ class Timeline(QWidget):
     def set_data(self, n_frames: int, rows: list[dict], flags: list) -> None:
         self.n, self.rows, self.flags = n_frames, rows, flags
         self._update_height()
+        self.update()
+
+    def set_trim(self, trim: tuple[int, int] | None) -> None:
+        self.trim = trim
         self.update()
 
     def set_frame(self, frame: int) -> None:
@@ -76,6 +82,17 @@ class Timeline(QWidget):
                 cx, cy = self._x(k), y + ROW / 2
                 qp.drawPolygon(QPolygonF([QPointF(cx, cy - 5), QPointF(cx + 4, cy), QPointF(cx, cy + 5),
                                           QPointF(cx - 4, cy)]))
+        if self.trim:
+            a, b = self.trim
+            shade = QColor(0, 0, 0, 150)
+            left, right = self._x(a - 0.5), self._x(b + 0.5)
+            qp.fillRect(QRectF(0, 0, left, self.height()), shade)
+            qp.fillRect(QRectF(right, 0, self.width() - right, self.height()), shade)
+            qp.setPen(QPen(QColor(250, 204, 21), 2))
+            for x, d in ((left, 1), (right, -1)):
+                qp.drawLine(QPointF(x, 1), QPointF(x, self.height() - 1))
+                qp.drawLine(QPointF(x, 1), QPointF(x + 5 * d, 1))
+                qp.drawLine(QPointF(x, self.height() - 1), QPointF(x + 5 * d, self.height() - 1))
         qp.setPen(QPen(QColor(239, 68, 68), 2))
         for f in self.flags:
             x = self._x(f.frame)

@@ -14,14 +14,26 @@ SAM 3 model, and opens BBG. Installing and updating are the same command.
 
 Written for Windows PowerShell 5.1, the one every Windows 10 and 11 PC has.
 
+BBG-Setup.exe (windows\BBG-Setup.iss) runs it with -AcceptModelLicence (its
+wizard showed the SAM License and the user accepted it) and -FromSetup (keep
+this window open on failure, so the message can be read).
+
 For testing (environment variables): BBG_SKIP_PC_CHECK=1, BBG_SKIP_MODEL=1,
 BBG_NO_OPEN=1, BBG_NO_DESKTOP=1, BBG_HOME (where BBG goes), BBG_TORCH (cpu,
 xpu or a CUDA build such as cu128: skips graphics detection), BBG_EXTRAS
 (default "[sam3,gui]").
 #>
 
+param([switch]$AcceptModelLicence, [switch]$FromSetup)
+
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+
+# Started by BBG-Setup.exe, this window closes when the script ends: on a
+# failure, wait so the message can be read.
+function Pause-OnFailure {
+    if ($FromSetup) { Read-Host "Press Enter to close this window" | Out-Null }
+}
 
 function Step([string]$text) { Write-Host ""; Write-Host $text -ForegroundColor Cyan }
 function Ok([string]$text) { Write-Host "  OK  $text" -ForegroundColor Green }
@@ -31,6 +43,7 @@ function Fail([string]$text, [string[]]$lines = @()) {
     Write-Host "  X   $text" -ForegroundColor Red
     foreach ($line in $lines) { Write-Host "      $line" }
     Write-Host ""
+    Pause-OnFailure
     exit 1
 }
 trap {
@@ -39,6 +52,7 @@ trap {
     Write-Host "      Check the internet connection and run the same command again."
     Write-Host "      If it fails again, send the messages above to whoever looks after BBG."
     Write-Host ""
+    Pause-OnFailure
     exit 1
 }
 
@@ -202,6 +216,15 @@ Set-Location $here
 Get-ChildItem -Recurse -File $here -ErrorAction SilentlyContinue |
     Where-Object { $_.FullName -notlike "$here\.venv\*" } |
     Unblock-File -ErrorAction SilentlyContinue
+# When this copy was installed (and, from BBG-Setup.exe, which commit it is),
+# for Help > Check for updates.
+$buildInfo = Join-Path $here 'src\bbg\build_info.json'
+$info = @{}
+if (Test-Path $buildInfo) {
+    try { (Get-Content $buildInfo -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $info[$_.Name] = $_.Value } } catch { }
+}
+$info['installed'] = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+[IO.File]::WriteAllText($buildInfo, ($info | ConvertTo-Json))
 
 # -- 3. BBG -------------------------------------------------------------------------------
 
@@ -276,7 +299,7 @@ if ($env:BBG_SKIP_MODEL -eq '1') {
     Warn "Skipped (BBG_SKIP_MODEL=1)"
 } else {
     $ErrorActionPreference = 'Continue'
-    & $venvPy -m bbg.cli download-model
+    if ($AcceptModelLicence) { & $venvPy -m bbg.cli download-model --yes } else { & $venvPy -m bbg.cli download-model }
     $modelOk = $LASTEXITCODE -eq 0
     $ErrorActionPreference = 'Stop'
     if (-not $modelOk) { Warn "The model wasn't downloaded. BBG will offer to download it when it starts." }
@@ -290,3 +313,4 @@ if ($env:BBG_NO_OPEN -ne '1') {
 }
 Write-Host "  From now on, open BBG from the Start menu or the Desktop, like any other app."
 Write-Host ""
+if ($FromSetup) { Start-Sleep -Seconds 8 }

@@ -65,11 +65,18 @@ def owner_ranges(project: Project, oid: int) -> list[tuple[int, int, int, int]]:
 
 
 def plan(project: Project) -> list[Job]:
+    """What needs tracking, within the part of the video used (`frame_range`).
+    A keyframe outside it still starts its session: frames between it and
+    the range are tracked on the way."""
     jobs: dict[tuple[int, int], Job] = {}
+    first, last = project.frame_range()
     for oid in project.objects:
         written = project.written(oid)
         table = project.owner_tables.get(oid, [])
         for lo, hi, start, d in owner_ranges(project, oid):
+            lo, hi = max(lo, first), min(hi, last)
+            if lo > hi:
+                continue
             key = project.owner_key(oid, start, d)
             idx = table.index(key) if key in table else -2
             bad = np.nonzero(written[lo:hi + 1] != idx)[0]

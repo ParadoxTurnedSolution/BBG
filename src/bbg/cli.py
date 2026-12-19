@@ -147,7 +147,7 @@ def cmd_export(a) -> int:
     def show(done, total):
         print(f"\rexporting {done}/{total}", end="", file=sys.stderr)
 
-    rep = export(p, a.out, a.format, on_progress=show)
+    rep = export(p, a.out, a.format, on_progress=show, shape=a.shape, max_mb=a.max_mb)
     print(file=sys.stderr)
     for w in rep.warnings:
         print(f"warning: {w}", file=sys.stderr)
@@ -182,6 +182,31 @@ def cmd_demo(a) -> int:
     rep = export(p, str(out / "demo_prores4444.mov"), "prores4444")
     print(f"wrote {rep.path} (box removed, ball and dog kept)", file=sys.stderr)
     return 0
+
+
+def cmd_batch(a) -> int:
+    from .batch import run_batch, videos_in
+
+    src = Path(a.folder)
+    videos = videos_in(src) if src.is_dir() else [src]
+    if not videos:
+        print(f"no videos in {src}", file=sys.stderr)
+        return 1
+    be = _make_backend(a.backend, a)
+
+    def show(i, n, name, stage, done, total):
+        bar = f" {done}/{total}" if total else ""
+        print(f"\r[{i + 1}/{n}] {name}: {stage}{bar}          ", end="", file=sys.stderr, flush=True)
+
+    items = run_batch(videos, a.phrase, a.format, a.background, be, out_dir=a.out, progress=show,
+                      backend_name=a.backend)
+    print(file=sys.stderr)
+    for it in items:
+        print(f"{it.status:14} {Path(it.video).name}" + (f" -> {it.output}" if it.output else "")
+              + (f"  ({it.message})" if it.message else ""))
+    if a.report:
+        Path(a.report).write_text(json.dumps([it.__dict__ for it in items], indent=1))
+    return 0 if all(it.status == "done" for it in items) else 1
 
 
 def cmd_download(a) -> int:
@@ -261,9 +286,12 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("project")
     s.add_argument("out")
     s.add_argument("--format", default="prores4444",
-                   choices=["prores4444", "hevc_alpha", "png", "matte", "h264", "hevc", "webm"])
+                   choices=["prores4444", "hevc_alpha", "png", "matte", "h264", "hevc", "webm", "gif"])
     s.add_argument("--background", type=_background,
                    help="transparent | colour:#RRGGBB | image:PATH | video:PATH | blur[:SIGMA]")
+    s.add_argument("--shape", choices=["9:16", "1:1", "4:5"],
+                   help="crop to this shape, following the kept objects (phones, social media)")
+    s.add_argument("--max-mb", type=float, help="keep the file under this many megabytes (H.264, HEVC, WebM)")
     s.add_argument("--keep", nargs="*", help="labels or ids to keep (default: as saved)")
     s.add_argument("--grow", type=float)
     s.add_argument("--feather", type=float)
@@ -274,6 +302,21 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("outdir")
     s.add_argument("--frames", type=int, default=90)
     s.set_defaults(fn=cmd_demo)
+
+    s = sub.add_parser("batch", help="remove the background from every video in a folder")
+    s.add_argument("folder", help="a folder of videos (or one video)")
+    s.add_argument("--phrase", action="append", required=True, help="what to keep (repeat for more)")
+    s.add_argument("--format", default="h264",
+                   choices=["prores4444", "hevc_alpha", "png", "matte", "h264", "hevc", "webm"])
+    s.add_argument("--background", type=_background, default=_background("blur"),
+                   help="transparent, colour[:#rrggbb], image:PATH, video:PATH or blur[:sigma] "
+                        "(default blur; MP4 formats need one)")
+    s.add_argument("--out", help="folder for the results (default: next to each video)")
+    s.add_argument("--backend", default="sam3", choices=["sam3", "sam3-mlx", "sam3-torch", "synthetic"])
+    s.add_argument("--model", default=None)
+    s.add_argument("--memory-limit-gb", type=float, default=6.0)
+    s.add_argument("--report", help="write a JSON report here")
+    s.set_defaults(fn=cmd_batch)
 
     s = sub.add_parser("download-model", help="download the SAM model (licence prompt first)")
     s.add_argument("--model", default=None)

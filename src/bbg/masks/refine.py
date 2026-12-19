@@ -26,6 +26,7 @@ class EdgeSettings:
     grow: float = 0.0  # pixels at full resolution; negative shrinks
     feather: float = 1.0  # Gaussian sigma, pixels at full resolution
     temporal: float = 0.3  # 0 = off; blend with neighbouring frames' masks
+    hair: bool = False  # soft edges for hair and fur when saving (bbg.matting; needs PyTorch)
 
     def to_dict(self) -> dict:
         return asdict(self)

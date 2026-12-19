@@ -81,8 +81,14 @@ def _pick_codec(spec: FormatSpec) -> str:
     raise RuntimeError(f"{spec.title}: none of {spec.codecs} is in this FFmpeg build")
 
 
-def _encoder_options(codec: str, spec: FormatSpec) -> dict:
+def _encoder_options(codec: str, spec: FormatSpec, bitrate: int | None = None) -> dict:
     opts = dict(spec.options)
+    if bitrate and codec in ("libx264", "libx265", "libvpx-vp9"):
+        # A size target: aim for the bitrate rather than a constant quality.
+        opts.pop("crf", None)
+        opts.update({"maxrate": str(int(bitrate * 1.3)), "bufsize": str(int(bitrate * 2))})
+        if codec == "libvpx-vp9":
+            opts.pop("b", None)
     if codec.endswith("_videotoolbox"):
         # VideoToolbox takes neither crf nor preset; quality is set by bitrate.
         opts.pop("crf", None)
@@ -96,7 +102,10 @@ class _AudioPump:
     """Copies (or re-encodes) the source's first audio track into `out`,
     interleaved with the video by time."""
 
-    def __init__(self, src_path: str, out, spec: FormatSpec):
+    def __init__(self, src_path: str, out, spec: FormatSpec, start: float = 0.0,
+                 end: float | None = None):
+        self._start = start  # seconds: audio before this is left out, the rest moved back by it
+        self._end = end  # seconds (source time): audio from here on is left out
         self._in = av.open(src_path)
         self._src = self._in.streams.audio[0]
         self._out = out
@@ -122,6 +131,8 @@ class _AudioPump:
         return self._src.time_base
 
     def pump_until(self, t: float) -> None:
+        if self._end is not None:
+            t = min(t, self._end - self._start)
         while not self._done:
             if self._pending is None:
                 try:
@@ -130,7 +141,7 @@ class _AudioPump:
                     self._done = True
                     break
             p = self._pending
-            if p.pts is not None and float(p.pts * self._tb()) > t:
+            if p.pts is not None and float(p.pts * self._tb()) - self._start > t:
                 return
             self._pending = None
             self._write(p)
@@ -139,16 +150,26 @@ class _AudioPump:
         if self._copy:
             if packet.dts is None and packet.size == 0:
                 return
+            if self._start:
+                if packet.pts is not None and float(packet.pts * self._tb()) < self._start - 1e-6:
+                    return
+                shift = int(round(self._start / self._tb()))
+                if packet.pts is not None:
+                    packet.pts -= shift
+                if packet.dts is not None:
+                    packet.dts = max(0, packet.dts - shift)
             packet.stream = self._dst
             self._out.mux(packet)
         else:
             for frame in packet.decode():
+                if self._start and frame.time is not None and frame.time < self._start - 1e-6:
+                    continue
                 frame.pts = None
                 for out_packet in self._dst.encode(frame):
                     self._out.mux(out_packet)
 
     def finish(self) -> None:
-        self.pump_until(float("inf"))
+        self.pump_until(float("inf") if self._end is None else self._end - self._start)
         if not self._copy:
             for out_packet in self._dst.encode(None):
                 self._out.mux(out_packet)
@@ -164,7 +185,8 @@ class VideoWriter:
     """
 
     def __init__(self, path: str | Path, fmt: str, info: VideoInfo, audio: bool = True,
-                 bitrate: int | None = None):
+                 bitrate: int | None = None, audio_start: float = 0.0,
+                 audio_end: float | None = None):
         self.spec = FORMATS[fmt]
         self.info = info
         self.path = Path(path)
@@ -183,7 +205,7 @@ class VideoWriter:
         self._tb = tb
         rate = Fraction(info.fps).limit_denominator(100000)
         stream = self._container.add_stream(codec, rate=rate,
-                                            options=_encoder_options(codec, self.spec))
+                                            options=_encoder_options(codec, self.spec, bitrate))
         cc = stream.codec_context
         cc.width, cc.height = info.width, info.height
         cc.pix_fmt = self.spec.pix_fmt
@@ -197,11 +219,14 @@ class VideoWriter:
             cc.codec_tag = self.spec.options["tag"]
         if codec.endswith("_videotoolbox"):
             cc.bit_rate = bitrate or _default_bitrate(info)
+        elif bitrate:
+            cc.bit_rate = bitrate
         _copy_colour(stream, info)
         self._stream = stream
         if audio and info.has_audio:
             try:
-                self._pump = _AudioPump(info.path, self._container, self.spec)
+                self._pump = _AudioPump(info.path, self._container, self.spec,
+                                        start=audio_start, end=audio_end)
             except Exception as e:  # keep the video even if audio can't be carried
                 self.audio_error = str(e)
                 self._pump = None

@@ -29,6 +29,8 @@ jobs:
 
   windows:
     runs-on: windows-latest
+    permissions:
+      contents: write  # to publish BBG-Setup.exe as a release, from main only
     env:
       QT_QPA_PLATFORM: offscreen
     steps:
@@ -123,6 +125,72 @@ jobs:
           if (Test-Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\BBG') { throw "Settings > Apps entry still there" }
           if (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\BBG.lnk')) { throw "Start menu shortcut still there" }
           if (Test-Path 'HKCU:\Software\Classes\SystemFileAssociations\.mp4\shell\BBG') { throw "right-click entry still there" }
+
+      # The one-click installer: built from BBG's tracked files, then used.
+      - name: Build BBG-Setup.exe
+        shell: powershell
+        env:
+          CERT_PFX: ${{ secrets.WINDOWS_CERT_PFX }}  # optional: base64 .pfx code-signing certificate
+          CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          choco install innosetup --no-progress -y | Out-Null  # 6.3 or later (x64compatible)
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { throw "Inno Setup didn't install" }
+          New-Item -ItemType Directory -Force build | Out-Null
+          git archive --format=zip --prefix=BBG-main/ -o build\src.zip HEAD
+          Expand-Archive build\src.zip build -Force
+          $built = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
+          [IO.File]::WriteAllText("$PWD\build\BBG-main\src\bbg\build_info.json", (@{ commit = $env:GITHUB_SHA; built = $built } | ConvertTo-Json))
+          $version = (python -c "import bbg; print(bbg.__version__)").Trim()
+          & $iscc "/DSourceDir=$PWD\build\BBG-main" "/DAppVersion=$version" windows\BBG-Setup.iss
+          if ($LASTEXITCODE) { throw "ISCC failed" }
+          if ($env:CERT_PFX) {
+            [IO.File]::WriteAllBytes("$PWD\build\cert.pfx", [Convert]::FromBase64String($env:CERT_PFX))
+            $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+            & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f build\cert.pfx /p $env:CERT_PASSWORD dist\BBG-Setup.exe
+            if ($LASTEXITCODE) { throw "signing failed" }
+            Remove-Item build\cert.pfx
+          } else {
+            Write-Host "Not signed (no WINDOWS_CERT_PFX secret): Windows will warn before running it."
+          }
+          Get-Item dist\BBG-Setup.exe | Format-List Name, Length
+
+      - name: Install with BBG-Setup.exe (silently), check, uninstall
+        shell: powershell
+        env:
+          BBG_SKIP_MODEL: "1"
+          BBG_NO_OPEN: "1"
+        run: |
+          $p = Start-Process dist\BBG-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode) { throw "BBG-Setup.exe failed ($($p.ExitCode))" }
+          $h = Join-Path $env:LOCALAPPDATA 'Programs\BBG'
+          $py = "$h\.venv\Scripts\python.exe"
+          if (-not (Test-Path $py)) { throw "no BBG environment after BBG-Setup.exe" }
+          $st = (& $py -m bbg.windows status) -join "`n" | ConvertFrom-Json
+          if (@($st.shortcuts.PSObject.Properties).Count -lt 2 -or -not $st.uninstall_entry) { throw "shortcuts or Apps entry missing" }
+          & $py -c "import bbg.gui.main_window"
+          if ($LASTEXITCODE) { throw "BBG doesn't import" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File "$h\windows\uninstall.ps1" -Quiet
+          Start-Sleep -Seconds 6
+          if (Test-Path $h) { throw "BBG's folder is still there" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BBG-Setup
+          path: dist/BBG-Setup.exe
+
+      - name: Publish BBG-Setup.exe (main only)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $notes = "BBG for Windows, built from $env:GITHUB_SHA. Download BBG-Setup.exe and double-click it; the README explains the steps."
+          $ErrorActionPreference = 'Continue'  # no release yet is fine
+          gh release delete setup-latest --cleanup-tag --yes *> $null
+          $ErrorActionPreference = 'Stop'
+          gh release create setup-latest dist\BBG-Setup.exe --target $env:GITHUB_SHA --title "BBG for Windows" --notes $notes --latest
+          if ($LASTEXITCODE) { throw "publishing failed" }
 
   macos:
     if: github.event_name == 'workflow_dispatch' && inputs.macos

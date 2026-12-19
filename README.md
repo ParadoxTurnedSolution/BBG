@@ -18,7 +18,7 @@ uploaded.
 ## Contents
 
 1. Install on a Mac: [what you need](#mac-what-you-need), [two steps](#install-on-a-mac-about-15-minutes), [start BBG](#start-bbg-on-a-mac)
-2. Install on Windows: [what you need](#windows-what-you-need), [two steps](#install-on-windows-about-20-minutes), [start BBG](#start-bbg-on-windows)
+2. Install on Windows: [what you need](#windows-what-you-need), [the setup program](#install-on-windows-about-20-minutes) (or [with PowerShell](#or-install-with-powershell)), [start BBG](#start-bbg-on-windows)
 3. [Remove a background](#remove-a-background-step-by-step): step by step
 4. Update and uninstall: [Mac](#update-or-uninstall-on-a-mac) · [Windows](#update-or-uninstall-on-windows)
 5. If something goes wrong: [Mac](#if-something-goes-wrong-on-a-mac) · [Windows](#if-something-goes-wrong-on-windows) · [either](#if-something-goes-wrong-on-either)
@@ -136,6 +136,27 @@ You also need:
 There is no separate Python step: the installer installs Python itself if
 the PC doesn't have it.
 
+1. Download **[BBG-Setup.exe](https://github.com/ParadoxTurnedSolution/BBG/releases/latest/download/BBG-Setup.exe)**
+   (sign in to GitHub if it asks). If the browser says it "isn't commonly
+   downloaded", choose **Keep**.
+2. Double-click **BBG-Setup.exe** in your Downloads folder.
+   - **"Windows protected your PC"** appears because BBG isn't signed by a
+     registered publisher yet. Click **More info**, then **Run anyway**.
+3. Click **Next**, choose **I accept the agreement** (BBG's licence and
+   Meta's SAM License for the model), then **Install**.
+4. A PowerShell window opens and shows each step, **1/5** to **5/5**, for 10
+   to 20 minutes. Leave it open. If Windows asks whether to allow Python to
+   be installed, click **Yes**.
+
+**It's finished when the setup window says "BBG is installed".** BBG opens
+by itself, and from then on it's in the Start menu and on the Desktop. If
+something goes wrong, the PowerShell window stays open and says what to do.
+
+## Or: install with PowerShell
+
+The same installer, started by pasting one line, for when the setup program
+won't run.
+
 ### Windows step 1 — Download BBG
 
 1. Go to **[github.com/ParadoxTurnedSolution/BBG](https://github.com/ParadoxTurnedSolution/BBG)** and sign in if GitHub asks.
@@ -222,15 +243,56 @@ Three steps. The blue bar above the picture always says what to do next.
    | **To watch or share** | An MP4 that plays everywhere. MP4 can't be see-through, so the background is replaced: by the original background, blurred (the default), or a colour, a picture or another video |
    | **To edit in a video editor** | A see-through ProRes 4444 `.mov`, for Final Cut Pro, Premiere Pro, DaVinci Resolve and the like. The files are large |
    | **For a web page** | A see-through WebM |
+   | **As a GIF** | A short looping animation (no sound, 480 pixels wide at most), see-through where the background was |
 
-   Click **Remove background**. BBG follows what you chose through the whole
-   video, then saves it next to the original, as e.g. `holiday (no
-   background).mp4`. A window shows how long is left; **Cancel** stops it.
-   When it's done, click **Show in Finder** (**Show in File Explorer**) or
-   **Play it**.
+   For sharing and GIFs you can also choose a **Shape**: **Vertical 9:16**
+   (TikTok, Reels, Shorts), **Square** or **Portrait 4:5** (Instagram). BBG
+   crops to it and moves the crop smoothly to keep what you kept in view.
+   For sharing, **Size** keeps the file under 100, 25 (WhatsApp, email) or
+   10 MB.
+
+   The window says how long it will take (once BBG has measured this
+   computer's speed on a first job). Click **Remove background**. BBG follows
+   what you chose through the video, then saves it next to the original, as
+   e.g. `holiday (no background).mp4`. A window shows how long is left;
+   **Cancel** stops it. You can use other apps meanwhile: when a long job is
+   done, BBG's taskbar button flashes (its Dock icon bounces on a Mac) and a
+   notification appears. Then click **Show in Finder** (**Show in File
+   Explorer**) or **Play it**.
 
 BBG saves its work as you go. The `.bbg` folder next to your video can be
 deleted once you're happy with the result; it can be large.
+
+### Photos
+
+Open or drag in a photo (JPEG, PNG, WebP, TIFF, or an iPhone's HEIC) just
+like a video. Say what to keep the same way, then press **Remove
+background…** and choose **See-through (PNG)**, for editing, slides and
+websites, or **On a new background (JPEG)**, to share. There's nothing to
+track, so it's quick. On Windows you can also right-click a photo and choose
+**Remove background with BBG**; on a Mac, **Open With → BBG**.
+
+### A whole folder of videos
+
+On the first screen, click **Or remove the background from every video in a
+folder** (or choose **File → Remove background from a folder…**). Choose the
+folder, type what to keep (several things with commas: `person, dog`), say
+what the videos are for, and click **Start**. BBG does each video in turn:
+it looks for what you typed (on the first frame, then further in if it isn't
+there yet), follows it, and saves the result next to each video (or in a
+folder you choose). A video it can't read, or where it finds nothing, is
+listed at the end; the others carry on.
+
+On the command line: `bbg-cli batch FOLDER --phrase person --format h264
+--background blur`.
+
+### Use only part of the video (optional)
+
+Go to the first frame you want and click **⟦ Start here** (or press **I**),
+then to the last and click **End here ⟧** (or press **O**). The rest of the
+timeline is shaded. Tracking and saving then cover only that part, which
+is much quicker on a long video, and the saved video (with its sound) starts
+at your start mark. **Use all** goes back to the whole video.
 
 ### Check it before saving (optional)
 
@@ -244,6 +306,13 @@ then shows the **Result**. Use the controls under the picture to look through it
 | **⚑◀ ▶⚑** | Jump to the moments BBG marked as doubtful (red marks on the timeline) |
 | The **timeline** | One coloured bar per object, showing where it is in the clip. Click anywhere on it to jump there |
 | **Show:** Selection / Result / Matte | What's kept in colour / the finished picture / black and white |
+
+**Undo and redo:** **Edit → Undo** (**Ctrl+Z**, **⌘Z** on a Mac) takes back
+the last change to what's kept (a find, a click, a box, a delete, a merge,
+a tick, a rename, the marks); **Redo** (**Ctrl+Y**, **⌘⇧Z**) puts it back.
+The history starts again after each Track, because tracking redraws every
+frame. Undoing a delete brings the object back with its keyframes; the
+next Track fills in the rest.
 
 **To fix a mistake**, go to a frame where it's wrong, select the object in
 the list, and click on the parts it missed (⌥ Option-click or Alt-click for
@@ -259,6 +328,13 @@ Click **More options** (right side, under the list):
 - **Quality:** **Fast** tracks quicker, a little less accurately.
 - **Background:** what the **Result** view shows behind what's kept.
 - **Edges:** *Grow / shrink* moves the outline outwards or inwards. *Feather* softens it. *Smoothing* calms flickering edges.
+- **Soft edges for hair and fur** (Windows): works out how see-through each
+  edge pixel is, so loose hair and fur blend into the new background instead
+  of being cut off, and puts the hair's own colour back at the edges so the
+  old background doesn't show as a halo. The first time, it downloads a
+  small model (ViTMatte, about 100 MB, Apache-2.0). The **Result** view shows
+  it; saving takes longer (about 0.7 s per frame on a processor alone,
+  much less with a graphics card). Not on the Mac yet.
 
 **Other formats:** **File → Save in another format…** (or **Other formats…**
 in the Remove background window) offers every format:
@@ -273,6 +349,9 @@ in the Remove background window) offers every format:
 ---
 
 ## Update or uninstall on a Mac
+
+**Help → Check for updates…** in BBG says whether there's a newer version
+(when BBG's GitHub page is public).
 
 **To update**, do the same as installing:
 
@@ -305,8 +384,17 @@ the new version, so Spotlight and the Dock open the new one.
 
 ## Update or uninstall on Windows
 
-**To update**, do the same as installing: download BBG again ([Windows step
-1](#windows-step-1--download-bbg)), then paste the same line into PowerShell.
+**To update**, choose **Help → Check for updates…** in BBG. If there's a
+newer version, click **Update now**: BBG downloads the new setup program,
+starts it and closes. (BBG also checks once a day by itself, and only says
+something when there's a new version.) If BBG's GitHub page is private, BBG
+can't see it without your sign-in, so it opens the download page in your
+browser instead: run the BBG-Setup.exe it downloads.
+
+Or, by hand, do the same as installing: download and run
+[BBG-Setup.exe](https://github.com/ParadoxTurnedSolution/BBG/releases/latest/download/BBG-Setup.exe)
+again (or download BBG again, [Windows step 1](#windows-step-1--download-bbg),
+and paste the same line into PowerShell).
 Close BBG first. The model isn't downloaded again, the old version is
 removed, and your projects (the `.bbg` folders next to your videos) are
 untouched.
@@ -346,6 +434,7 @@ Your videos and the `.bbg` folders next to them are left alone.
 
 | What happens | What to do |
 |---|---|
+| **"Windows protected your PC"** | BBG isn't signed by a registered publisher yet. Click **More info**, then **Run anyway** (the PowerShell line avoids this warning) |
 | **"BBG-main.zip is not in your Downloads folder"** | Do [Windows step 1](#windows-step-1--download-bbg) again. Keep the file's name starting with `BBG-main` |
 | **"running scripts is disabled on this system"** | Copy the install line exactly as it is above, with nothing added, and paste that. Don't double-click `install.ps1` |
 | **"This PC has an ARM processor"** | BBG can't run on ARM (Snapdragon) PCs yet |
@@ -359,7 +448,6 @@ Your videos and the `.bbg` folders next to them are left alone.
 | **"Something went wrong"** while installing | Usually the internet connection. Paste the same line again |
 | The model download stops, or is very slow | Check the internet connection, then open BBG again (or paste the install line again): the download carries on from where it stopped |
 | **"BBG couldn't download it from ModelScope … trying Hugging Face"**, and it asks for a token | ModelScope couldn't be reached from this network, and Meta's copy on Hugging Face needs an approved account: make a free account at [huggingface.co](https://huggingface.co), accept Meta's terms at [huggingface.co/facebook/sam3](https://huggingface.co/facebook/sam3) (approval can take a while), make a **Read** token at [huggingface.co/settings/tokens](https://huggingface.co/settings/tokens), and paste it when BBG asks |
-| **"Windows protected your PC"** | Shouldn't happen with the PowerShell line. If it does: click **More info**, then **Run anyway** |
 | Nothing happens when you open BBG | Wait half a minute (the first start is slow). Then see the log: paste `%LOCALAPPDATA%\BBG\Logs` into File Explorer's address bar and press Enter |
 
 ## If something goes wrong on either
@@ -406,7 +494,10 @@ the synthetic test backend, not SAM.
 | GUI (PySide6) | done | offscreen tests: welcome screen, dropping a video in, the next-step hints, select, track, view modes, Remove background (tracks then saves in one go), the save dialog's choices, cancelling, macOS file-open events |
 | `install.sh`, `BBG.app` (macOS) | done | shellcheck; bundle and launcher tests with a stubbed `osascript`; install flows run on Linux; the Python download-and-install step run against stubs (good download, wrongly signed download, cancelled password). **Not yet run on a Mac**: whether the menu bar and Dock say "BBG" (rather than "Python"), installing python.org's Python, and opening a video dropped on the Dock icon are untested |
 | SAM 3 download on Windows (ModelScope, resumable, SHA-256 checked, Hugging Face fallback) | done | `tests/test_download.py` against a local web server: a dropped connection resumes, a corrupted file is refused, a missing file isn't retried, the Hugging Face fallback. the real download from ModelScope (all 3.4 GB, every checksum good, 130 s) |
+| Soft edges (`bbg/matting.py`: ViTMatte small, plus blur-fusion foreground colours) | done | `tests/test_matting.py` (the trimap, the colours, and the model plumbing with a tiny random ViTMatte); by hand with the real model on the real clip: no halo, 0.7 s per 960×540 frame on a 4-core CPU |
+| Social media: reframing, size limits, GIF (`bbg/reframe.py`) | done | `tests/test_social.py` (crop sizes, the crop following the moving ball smoothly, a 9:16 MP4 under a size, see-through and square GIFs with exact timing); by hand on the real clip: the vertical crop keeps both children in view, 1.73 MB against a 2 MB limit |
 | Choosing the PyTorch build for the graphics (`windows/gpu.ps1`, `windows/torch_check.py`) | done | `tests/test_gpu.ps1` under Windows PowerShell 5.1 in the Windows CI job: which build for which card and driver (RTX 40 and 50, GTX 10, Titan V, old drivers, cards too old), the driver query compiling, the nvidia-smi fallback with a fake nvidia-smi; `tests/test_torch_device.py`: a card that can't compute is passed over. **Asking a real NVIDIA driver (nvcuda.dll) is untested: no GPU on that machine** |
+| `BBG-Setup.exe` (Inno Setup, `windows/BBG-Setup.iss`) | done | built by the Windows CI job from BBG's tracked files, run silently there (install, check, uninstall), and published from main as the `setup-latest` release. Signed only if a `WINDOWS_CERT_PFX` secret is set; **the wizard itself has only been run silently** |
 | `install.ps1`, shortcuts, Settings > Apps entry, right-click entry, `uninstall.ps1` (Windows) | done | the Windows CI job runs the README's install line on a GitHub Windows machine (CPU PyTorch, no model), checks the shortcuts, Apps entry and right-click entry, starts BBG with `pythonw` and a project and reads its log, updates with the same line, and uninstalls. **No GPU, and no real model, on that machine** |
 | Windows-safe files: non-ASCII paths, briefly locked files | done | `tests/test_fileio.py`, in the Windows CI job |
 | Phase 0 spike harness | done | dry run with the synthetic backend |
@@ -455,6 +546,8 @@ bbg-cli track clip.mov --phrase person --click 812,430@120 --report track.json
 bbg-cli export clip.bbg out.mov --format prores4444
 bbg-cli export clip.bbg out.mp4 --format h264 --background blur
 bbg-cli export clip.bbg out.mp4 --format hevc --background image:beach.jpg --keep "person 1"
+bbg-cli export clip.bbg reel.mp4 --format h264 --background blur --shape 9:16 --max-mb 25
+bbg-cli export clip.bbg loop.gif --format gif --shape 1:1
 ```
 
 Formats: `prores4444`, `hevc_alpha` (macOS), `webm`, `png` (with alpha);
