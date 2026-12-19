@@ -256,6 +256,15 @@ Three steps. The blue bar above the picture always says what to do next.
 BBG saves its work as you go. The `.bbg` folder next to your video can be
 deleted once you're happy with the result; it can be large.
 
+### Photos
+
+Open or drag in a photo (JPEG, PNG, WebP, TIFF, or an iPhone's HEIC) just
+like a video. Say what to keep the same way, then press **Remove
+background…** and choose **See-through (PNG)**, for editing, slides and
+websites, or **On a new background (JPEG)**, to share. There's nothing to
+track, so it's quick. On Windows you can also right-click a photo and choose
+**Remove background with BBG**; on a Mac, **Open With → BBG**.
+
 ### A whole folder of videos
 
 On the first screen, click **Or remove the background from every video in a

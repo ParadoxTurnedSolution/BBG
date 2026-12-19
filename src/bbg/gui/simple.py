@@ -23,6 +23,8 @@ from ..video.writer import FORMATS, available_formats
 
 VIDEO_EXTS = (".mov", ".mp4", ".m4v", ".mkv", ".avi", ".webm")
 VIDEO_FILTER = "Video (*.mov *.mp4 *.m4v *.mkv *.avi *.webm);;All files (*)"
+MEDIA_FILTER = ("Videos and photos (*.mov *.mp4 *.m4v *.mkv *.avi *.webm *.jpg *.jpeg *.png *.webp *.heic "
+                "*.heif *.tif *.tiff *.bmp);;All files (*)")
 IMAGE_FILTER = "Images (*.png *.jpg *.jpeg *.tif *.tiff *.heic)"
 
 if sys.platform == "darwin":
@@ -57,7 +59,9 @@ def remember_folder(path: str | Path) -> None:
 def openable(path: str | Path) -> bool:
     """A video file, or a BBG project folder."""
     p = Path(path)
-    return (p / "project.json").is_file() or (p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+    from ..video.image import PHOTO_EXTS
+
+    return (p / "project.json").is_file() or (p.is_file() and p.suffix.lower() in VIDEO_EXTS + PHOTO_EXTS)
 
 
 def first_openable(urls) -> str | None:
@@ -100,7 +104,7 @@ class WelcomePage(QWidget):
         super().__init__()
         lay = QVBoxLayout(self)
         lay.addStretch(2)
-        title = QLabel("Remove the background from a video")
+        title = QLabel("Remove the background from a video or photo")
         title.setAlignment(Qt.AlignCenter)
         title.setStyleSheet("font-size: 26px; font-weight: bold")
         lay.addWidget(title)
@@ -112,7 +116,7 @@ class WelcomePage(QWidget):
         self.drop.setMinimumSize(520, 240)
         dl = QVBoxLayout(self.drop)
         dl.addStretch(1)
-        hint = QLabel("Drag a video here")
+        hint = QLabel("Drag a video or photo here")
         hint.setAlignment(Qt.AlignCenter)
         hint.setStyleSheet("font-size: 20px; color: #6b7480")
         dl.addWidget(hint)
@@ -122,7 +126,7 @@ class WelcomePage(QWidget):
         orl.setStyleSheet("color: #6b7480")
         dl.addWidget(orl)
         dl.addSpacing(8)
-        self.open_button = QPushButton("Choose a video…")
+        self.open_button = QPushButton("Choose a video or photo…")
         self.open_button.setStyleSheet(PRIMARY_STYLE + "QPushButton { font-size: 17px; padding: 12px 28px; }")
         self.open_button.clicked.connect(self.open_clicked)
         row = QHBoxLayout()
@@ -548,3 +552,112 @@ class BatchDialog(QDialog):
         bg = replace(self.bg) if not FORMATS[self.format()].alpha else BackgroundSettings("transparent")
         out = self.out.text().strip() if self.elsewhere.isChecked() else None
         return self.videos(), self.phrases(), self.format(), bg, out
+
+
+class PhotoSaveDialog(QDialog):
+    """Save a photo: a see-through PNG, or a JPEG on a new background."""
+
+    def __init__(self, parent, project: Project):
+        super().__init__(parent)
+        self.setWindowTitle("Remove background")
+        self.project = project
+        self.more = False
+        self.bg = replace(project.background)
+        if self.bg.mode not in ("blur", "colour", "image"):
+            self.bg.mode = "colour"
+            self.bg.colour = (255, 255, 255)
+        lay = QVBoxLayout(self)
+        lay.setSizeConstraint(QLayout.SetFixedSize)
+        q = QLabel("How do you want the photo?")
+        q.setStyleSheet("font-size: 15px; font-weight: bold")
+        lay.addWidget(q)
+        self.png = QRadioButton("See-through (PNG)")
+        self.jpg = QRadioButton("On a new background (JPEG)")
+        for rb, text in ((self.png, "For editing, slides, documents and websites: everything but what you "
+                                    "kept is transparent."),
+                         (self.jpg, "To share or print. The background becomes:")):
+            rb.setStyleSheet("font-weight: bold")
+            lay.addWidget(rb)
+            note = QLabel(text)
+            note.setWordWrap(True)
+            note.setFixedWidth(480)
+            note.setStyleSheet("color: #6b7480; margin-left: 24px")
+            lay.addWidget(note)
+        row = QHBoxLayout()
+        row.setContentsMargins(24, 0, 0, 0)
+        self.bg_combo = QComboBox()
+        for k, t in (("colour", "A colour… (white to start with)"), ("blur", "The original background, blurred"),
+                     ("image", "A picture…")):
+            self.bg_combo.addItem(t, k)
+        self.bg_combo.setCurrentIndex([self.bg_combo.itemData(i) for i in range(3)].index(self.bg.mode))
+        self.bg_combo.activated.connect(self._bg_chosen)
+        row.addWidget(self.bg_combo, 1)
+        lay.addLayout(row)
+        (self.jpg if settings().value("photo_format", "png") == "jpg" else self.png).setChecked(True)
+
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Save as"))
+        self.path = QLineEdit()
+        row.addWidget(self.path, 1)
+        change = QPushButton("Change…")
+        change.clicked.connect(self._browse)
+        row.addWidget(change)
+        lay.addLayout(row)
+        buttons = QDialogButtonBox()
+        self.ok = buttons.addButton("Save", QDialogButtonBox.AcceptRole)
+        self.ok.setStyleSheet(PRIMARY_STYLE.replace("padding: 8px 18px", "padding: 5px 16px"))
+        self.ok.setDefault(True)
+        buttons.addButton(QDialogButtonBox.Cancel)
+        buttons.accepted.connect(self._accept)
+        buttons.rejected.connect(self.reject)
+        lay.addWidget(buttons)
+        src = Path(project.video_path)
+        self._base = src.with_name(f"{src.stem} (no background)")
+        self.png.toggled.connect(self._update)
+        self._update()
+
+    def format(self) -> str:
+        return "png" if self.png.isChecked() else "jpg"
+
+    def _update(self) -> None:
+        ext = ".png" if self.format() == "png" else ".jpg"
+        cur = self.path.text().strip()
+        self.path.setText(str(Path(cur).with_suffix(ext)) if cur else str(unique_path(self._base.with_suffix(ext))))
+        self.bg_combo.setEnabled(self.format() == "jpg")
+
+    def _bg_chosen(self) -> None:
+        self.bg.mode = self.bg_combo.currentData()
+        if self.bg.mode == "colour":
+            c = QColorDialog.getColor(QColor(*self.bg.colour), self, "Background colour")
+            if c.isValid():
+                self.bg.colour = (c.red(), c.green(), c.blue())
+        elif self.bg.mode == "image":
+            p, _ = QFileDialog.getOpenFileName(self, "Background picture", last_folder(), IMAGE_FILTER)
+            if p:
+                self.bg.image_path = p
+
+    def _browse(self) -> None:
+        ext = ".png" if self.format() == "png" else ".jpg"
+        p, _ = QFileDialog.getSaveFileName(self, "Save as", self.path.text(), f"*{ext}")
+        if p:
+            self.path.setText(str(Path(p).with_suffix(ext)))
+
+    def _accept(self) -> None:
+        path = Path(self.path.text().strip())
+        if not path.name or not path.parent.is_dir():
+            QMessageBox.warning(self, "Remove background", f"Can't save to {path}: that folder doesn't exist.")
+            return
+        if self.format() == "jpg" and self.bg.mode == "image" and not self.bg.image_path:
+            QMessageBox.warning(self, "Remove background", "Choose the picture for the background.")
+            return
+        self.apply()
+        self.accept()
+
+    def apply(self) -> None:
+        chosen = self.bg if self.format() == "jpg" else replace(self.project.background, mode="transparent")
+        for k, v in vars(chosen).items():
+            setattr(self.project.background, k, v)
+        settings().setValue("photo_format", self.format())
+
+    def result_args(self) -> tuple[str, str]:
+        return self.path.text().strip(), self.format()

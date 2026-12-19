@@ -14,6 +14,7 @@ dependencies = [
     "opencv-python-headless>=4.9",
     "av>=14",
     "Pillow>=10",
+    "pillow-heif>=0.18",  # iPhone photos (HEIC); BSD-3-Clause
     "psutil>=5.9",
     "pywin32>=306; sys_platform == 'win32'",  # Start menu shortcuts (bbg.windows)
 ]

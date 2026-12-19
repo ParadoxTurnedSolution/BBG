@@ -27,6 +27,7 @@ from .composite import BackgroundSettings
 from .fileio import imread, imwrite, replace
 from .masks.cache import MaskCache
 from .masks.refine import EdgeSettings
+from .video.image import open_media
 from .video.reader import VideoInfo, VideoReader, work_size
 
 FORMAT_VERSION = 1
@@ -113,7 +114,7 @@ class Project:
                 raise FileExistsError(root)
             shutil.rmtree(root)
         video_path = str(Path(video_path).resolve())
-        with VideoReader(video_path, hwaccel=False) as r:
+        with open_media(video_path, hwaccel=False) as r:
             info = r.info
         p = cls(root, video_path, info)
         p.save()
@@ -311,4 +312,8 @@ class Project:
                 for m in [self.cache.get(o.id, frame)] if m is not None]
 
     def reader(self, hwaccel: bool = True) -> VideoReader:
-        return VideoReader(self.video_path, hwaccel=hwaccel)
+        return open_media(self.video_path, hwaccel=hwaccel)
+
+    @property
+    def is_photo(self) -> bool:
+        return self.info.codec == "image"

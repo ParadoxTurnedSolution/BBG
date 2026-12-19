@@ -11,7 +11,8 @@ carry BBG's AppUserModelID, the one the app also sets for itself
 (`bbg.gui.app`): without it the window would belong to Python's own taskbar
 group, apart from a pinned shortcut. The Apps entry ("Installed apps" in
 Settings) points at uninstall.ps1. Right-clicking a video offers "Remove
-background with BBG" (under "Show more options" on Windows 11). All of it
+background with BBG" (under "Show more options" on Windows 11), and so
+does right-clicking a photo. All of it
 is per-user, so no administrator rights are needed.
 """
 
@@ -27,6 +28,8 @@ APP_ID = "ParadoxTurnedSolution.BBG"
 SHORTCUT = "BBG.lnk"
 UNINSTALL_KEY = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\BBG"
 VIDEO_EXTS = (".mp4", ".mov", ".m4v", ".mkv", ".avi", ".webm")
+PHOTO_EXTS = (".jpg", ".jpeg", ".png", ".webp", ".heic")
+OPEN_EXTS = VIDEO_EXTS + PHOTO_EXTS  # right-click > Remove background with BBG
 VERB_TEXT = "Remove background with BBG"
 
 
@@ -127,7 +130,7 @@ def install(home: Path, desktop: bool = True) -> list[str]:
         winreg.SetValueEx(key, "NoRepair", 0, winreg.REG_DWORD, 1)
         winreg.SetValueEx(key, "EstimatedSize", 0, winreg.REG_DWORD, _folder_size_kb(home))
     command = f'"{pythonw}" -m bbg "%1"'
-    for ext in VIDEO_EXTS:
+    for ext in OPEN_EXTS:
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, verb_key(ext)) as key:
             winreg.SetValueEx(key, "", 0, winreg.REG_SZ, VERB_TEXT)
             winreg.SetValueEx(key, "Icon", 0, winreg.REG_SZ, str(icon))
@@ -151,7 +154,7 @@ def uninstall() -> list[str]:
         removed.append("HKCU\\" + UNINSTALL_KEY)
     except FileNotFoundError:
         pass
-    for ext in VIDEO_EXTS:
+    for ext in OPEN_EXTS:
         try:
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER, verb_key(ext) + r"\command")
             winreg.DeleteKey(winreg.HKEY_CURRENT_USER, verb_key(ext))
@@ -176,7 +179,7 @@ def status() -> dict:
                                       for name in ("DisplayName", "InstallLocation", "UninstallString")}
     except FileNotFoundError:
         pass
-    for ext in VIDEO_EXTS:
+    for ext in OPEN_EXTS:
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, verb_key(ext) + r"\command") as key:
                 out["context_menu"][ext] = winreg.QueryValueEx(key, "")[0]

@@ -349,3 +349,50 @@ def test_folder_from_the_welcome_screen(app, tmp_path, no_dialogs, monkeypatch):
                                                                    "two (no background).mp4"]
     assert win.project is None and win._progress_dialog is None
     win.close()
+
+
+def test_photo_in_the_window(app, tmp_path, no_dialogs, monkeypatch):
+    import cv2
+    from PIL import Image
+    from PySide6.QtCore import QMimeData, QPointF, QUrl, Qt
+    from PySide6.QtGui import QDropEvent
+    from PySide6.QtWidgets import QDialog
+
+    from bbg.gui.main_window import MainWindow
+    from bbg.gui.simple import PhotoSaveDialog
+    from bbg.synthetic import make_clip
+    from bbg.video.reader import VideoReader
+
+    clip = make_clip(tmp_path / "clip.mp4", n_frames=5)
+    with VideoReader(str(clip)) as r:
+        Image.fromarray(r.frame(0)).save(tmp_path / "photo.jpg", quality=95)
+    win = MainWindow(backend="synthetic")
+    win.show()
+    mime = QMimeData()
+    mime.setUrls([QUrl.fromLocalFile(str(tmp_path / "photo.jpg"))])
+    win.dropEvent(QDropEvent(QPointF(20, 20), Qt.CopyAction, mime, Qt.LeftButton, Qt.NoModifier))
+    for _ in range(5):
+        app.processEvents()
+    _wait(app, win)
+    assert win.project.is_photo and win.project.root.name == "photo.jpg.bbg"
+    assert not win.transport_bar.isVisible() and not win.timeline.isVisible()
+    assert not win.a_track.isEnabled()
+
+    win.find_edit.setText("ball")
+    win._on_find()
+    _wait(app, win)
+
+    def exec_(dialog):
+        assert dialog.path.text().endswith("photo (no background).png")
+        dialog.apply()
+        return QDialog.Accepted
+
+    monkeypatch.setattr(PhotoSaveDialog, "exec", exec_)
+    done = []
+    monkeypatch.setattr(MainWindow, "_show_done", lambda self, report: done.append(report))
+    win.remove_background()
+    _wait(app, win, timeout=60)
+    [rep] = done
+    rgba = cv2.imread(rep.path, cv2.IMREAD_UNCHANGED)
+    assert rgba.shape[2] == 4 and 0 < (rgba[..., 3] > 127).mean() < 0.5
+    win.close()

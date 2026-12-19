@@ -6,7 +6,7 @@ import threading
 import time
 from fractions import Fraction
 from collections import OrderedDict
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
 
 import numpy as np
@@ -59,7 +59,18 @@ class _UnionCache:
         return self._c[idx]
 
 
+# A photo is saved as one picture: a PNG (see-through, or on the background
+# if one is set) or a JPEG (on the background; JPEG has no transparency).
+PHOTO_FORMATS = {"png": ("PNG (see-through)", ".png"), "jpg": ("JPEG, with a background", ".jpg")}
+
+
 def check_format(project: Project, fmt: str) -> None:
+    if project.is_photo:
+        if fmt not in PHOTO_FORMATS:
+            raise ValueError("a photo is saved as a PNG or a JPEG")
+        if fmt == "jpg" and project.background.mode == "transparent":
+            raise ValueError("JPEG has no transparency: choose a background, or save a PNG")
+        return
     spec = FORMATS[fmt]
     if fmt not in ("matte",) and not spec.alpha and project.background.mode == "transparent":
         raise ValueError(f"{spec.title} has no alpha channel: choose a background "
@@ -71,6 +82,8 @@ def export(project: Project, out_path: str, fmt: str,
            cancel: threading.Event | None = None,
            start: int = 0, end: int | None = None) -> ExportReport:
     check_format(project, fmt)
+    if project.is_photo:
+        return _export_photo(project, out_path, fmt)
     spec = FORMATS[fmt]
     info = project.info
     if start == 0 and end is None:
@@ -131,4 +144,38 @@ def export(project: Project, out_path: str, fmt: str,
     if rep.untracked_frames:
         rep.warnings.append(f"{rep.untracked_frames} frame(s) have a kept object that is not "
                             "tracked yet: run Track first")
+    return rep
+
+
+def _export_photo(project: Project, out_path: str, fmt: str) -> ExportReport:
+    """One picture at full size: the kept objects over the background (or
+    see-through, for a PNG with no background)."""
+    import cv2
+
+    from .fileio import imwrite
+
+    t0 = time.perf_counter()
+    rep = ExportReport(path=str(out_path), format=fmt)
+    kept = [o.id for o in project.objects.values() if o.keep]
+    if not kept:
+        rep.warnings.append("no objects are kept: the result is empty")
+    info = project.info
+    with project.reader() as reader:
+        frame = reader.frame(0)
+    alpha = refine_alpha(union([project.cache.get(o, 0) for o in kept], project.work_size), frame,
+                         replace(project.edges, temporal=0.0))
+    bg = BackgroundSource(project.background, info.size)
+    try:
+        background = bg.frame(0, frame)
+    finally:
+        bg.close()
+    if background is None:  # see-through
+        a8 = np.clip(alpha * 255 + 0.5, 0, 255).astype(np.uint8)
+        out = cv2.cvtColor(np.dstack([frame, a8]), cv2.COLOR_RGBA2BGRA)
+    else:
+        out = cv2.cvtColor(compose(frame, alpha, background), cv2.COLOR_RGB2BGR)
+    params = [cv2.IMWRITE_JPEG_QUALITY, 95] if fmt == "jpg" else [cv2.IMWRITE_PNG_COMPRESSION, 3]
+    imwrite(out_path, out, params)
+    rep.frames = 1
+    rep.seconds = time.perf_counter() - t0
     return rep

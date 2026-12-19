@@ -41,7 +41,7 @@ def test_install_and_uninstall(tmp_path, monkeypatch):
     assert st["uninstall_entry"]["InstallLocation"] == str(home.resolve())
     assert "uninstall.ps1" in st["uninstall_entry"]["UninstallString"]
     # Right-click a video: "Remove background with BBG" opens it in BBG.
-    assert sorted(st["context_menu"]) == sorted(windows.VIDEO_EXTS)
+    assert sorted(st["context_menu"]) == sorted(windows.OPEN_EXTS) and ".jpg" in st["context_menu"]
     cmd = st["context_menu"][".mp4"]
     assert "pythonw.exe" in cmd and cmd.endswith('-m bbg "%1"')
     windows.uninstall()

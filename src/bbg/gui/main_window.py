@@ -27,12 +27,14 @@ from ..export import check_format
 from ..masks.refine import feather, grow_shrink
 from ..project import Project
 from ..tracking import find_flags
+from ..video.image import is_photo, open_media
 from ..video.reader import VideoReader
 from ..video.writer import available_formats
 from .app import log_path
 from .engine import Engine
 from .simple import (
-    IMAGE_FILTER, PRIMARY_STYLE, REVEAL, VIDEO_FILTER, SaveDialog, WelcomePage, first_openable,
+    IMAGE_FILTER, MEDIA_FILTER, PRIMARY_STYLE, REVEAL, VIDEO_FILTER, PhotoSaveDialog, SaveDialog,
+    WelcomePage, first_openable,
     last_folder, open_file, remember_folder, reveal, settings,
 )
 from .timeline import Timeline
@@ -277,7 +279,10 @@ class MainWindow(QMainWindow):
         transport.addWidget(self.trim_label)
         self.flag_label = QLabel("")
         transport.addWidget(self.flag_label)
-        root.addLayout(transport)
+        self.transport_bar = QWidget()  # hidden for photos, with the timeline
+        self.transport_bar.setLayout(transport)
+        transport.setContentsMargins(0, 0, 0, 0)
+        root.addWidget(self.transport_bar)
         self.timeline = Timeline()
         self.timeline.seek.connect(self.show_frame)
         root.addWidget(self.timeline)
@@ -469,7 +474,7 @@ class MainWindow(QMainWindow):
     def choose_video(self):
         if not self._can_open():
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Choose a video", last_folder(), VIDEO_FILTER)
+        path, _ = QFileDialog.getOpenFileName(self, "Choose a video or photo", last_folder(), MEDIA_FILTER)
         if path:
             remember_folder(path)
             self.open_video(path)
@@ -503,7 +508,9 @@ class MainWindow(QMainWindow):
             self.open_video(str(p))
 
     def open_video(self, path: str):
-        root = Path(path).with_suffix(".bbg")
+        # holiday.mp4 -> holiday.bbg; photos keep their extension (holiday.jpg.bbg), so a
+        # photo and a video with the same name don't share one.
+        root = Path(path).with_name(Path(path).name + ".bbg") if is_photo(path) else Path(path).with_suffix(".bbg")
         if (root / "project.json").exists():
             ans = QMessageBox.question(self, "Open video",
                                        f"You've worked on {Path(path).name} before. Carry on where you left off?\n"
@@ -527,7 +534,9 @@ class MainWindow(QMainWindow):
         if self.backend_override:
             p.backend = self.backend_override
         self.project = p
-        self.reader = VideoReader(p.video_path)
+        self.reader = open_media(p.video_path)
+        self.transport_bar.setVisible(not p.is_photo)
+        self.timeline.setVisible(not p.is_photo)
         self._bg_source = None
         self._rgb = None
         self._checker = checkerboard(*p.work_size)
@@ -546,9 +555,12 @@ class MainWindow(QMainWindow):
         self._show_trim()
         self.show_frame(0)
         self.find_edit.setFocus()
-        self.statusBar().showMessage(
-            f"{Path(p.video_path).name}: {p.info.width}×{p.info.height}, {p.info.n_frames} frames, "
-            f"{p.info.fps:.2f} fps" + (" (HDR)" if p.info.is_hdr else ""), 8000)
+        if p.is_photo:
+            self.statusBar().showMessage(f"{Path(p.video_path).name}: {p.info.width}×{p.info.height} photo", 8000)
+        else:
+            self.statusBar().showMessage(
+                f"{Path(p.video_path).name}: {p.info.width}×{p.info.height}, {p.info.n_frames} frames, "
+                f"{p.info.fps:.2f} fps" + (" (HDR)" if p.info.is_hdr else ""), 8000)
 
     # -- drag and drop ------------------------------------------------------------
 
@@ -998,7 +1010,10 @@ class MainWindow(QMainWindow):
         """The one button: ask what the video is for, then track and save in one go."""
         if not self._ready_to_save():
             return
-        d = SaveDialog(self, self.project, note=self._estimate_text())
+        if self.project.is_photo:
+            d = PhotoSaveDialog(self, self.project)
+        else:
+            d = SaveDialog(self, self.project, note=self._estimate_text())
         accepted = d.exec() == QDialog.Accepted
         if d.more:
             self.export()
@@ -1057,7 +1072,8 @@ class MainWindow(QMainWindow):
 
     def _show_done(self, report):
         """The saved video: say where it is, and offer to show or play it."""
-        text = f"Your video is saved as\n{report.path}"
+        photo = self.project is not None and self.project.is_photo
+        text = f"Your {'photo' if photo else 'video'} is saved as\n{report.path}"
         for w in report.warnings:
             text += f"\n\n⚠ {w}"
         if report.audio_error:
@@ -1067,7 +1083,8 @@ class MainWindow(QMainWindow):
         box.setIcon(QMessageBox.Information)
         box.setText(text)
         show = box.addButton(REVEAL, QMessageBox.ActionRole)
-        play = box.addButton("Play it", QMessageBox.ActionRole) if Path(report.path).is_file() else None
+        play = (box.addButton("Open it" if photo else "Play it", QMessageBox.ActionRole)
+                if Path(report.path).is_file() else None)
         box.addButton("Close", QMessageBox.AcceptRole)
         box.exec()
         if box.clickedButton() is show:
@@ -1186,6 +1203,9 @@ class MainWindow(QMainWindow):
         idle = self.busy is None
         for a in (self.a_track, self.a_export, self.a_save, self.a_remove):
             a.setEnabled(has and idle)
+        photo = has and self.project.is_photo
+        self.a_track.setEnabled(has and idle and not photo)
+        self.a_export.setEnabled(has and idle and not photo)
         self.a_open.setEnabled(idle)
         self.a_open_project.setEnabled(idle)
         self.a_cancel.setEnabled(self.busy in ("track", "export", "finish", "batch"))
