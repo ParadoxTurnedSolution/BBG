@@ -203,8 +203,32 @@ PURPOSES = [
      "A short looping animation for chats and websites: no sound, small and lower quality, "
      "best under 10 seconds. See-through where the background was.", ("gif",)),
 ]
+# Remove mode: what each choice means when the picked objects go and the rest stays.
+REMOVE_TEXTS = {
+    "share": "An MP4 that plays on any phone, computer or website. Where the removed objects were becomes:",
+    "edit": "The video with a see-through hole where the removed objects were, for Final Cut Pro, "
+            "Premiere Pro, DaVinci Resolve and the like (ProRes 4444 .mov; the files are large).",
+    "web": "A WebM video with a see-through hole where the removed objects were.",
+    "gif": "A short looping animation for chats and websites: no sound, small and lower quality, best "
+           "under 10 seconds. See-through where the removed objects were.",
+}
+ERASE_CHOICE = ("erase", "Erased: filled in from the rest of the video")
 SIZES = [(None, "Best quality"), (100, "Under 100 MB"), (25, "Under 25 MB (WhatsApp, email)"),
          (10, "Under 10 MB")]
+
+
+def _note_row(text: str, width: int) -> QHBoxLayout:
+    """An explanation under a choice, indented. The indent is layout spacing, not a
+    margin inside the label, so the label's wrapped height is right and nothing is cut off."""
+    row = QHBoxLayout()
+    row.addSpacing(24)
+    note = QLabel(text)
+    note.setWordWrap(True)
+    note.setFixedWidth(width - 24)
+    note.setStyleSheet("color: #6b7480")
+    row.addWidget(note)
+    row.addStretch(1)
+    return row
 
 
 def format_ext(fmt: str) -> str:
@@ -224,9 +248,14 @@ class SaveDialog(QDialog):
         note_text = note
         self.project = project
         self.more = False  # "Other formats…" was chosen instead
+        self.remove = project.mode == "remove"
+        self.choices = SHARE_BACKGROUNDS
+        if self.remove:
+            self.choices = [ERASE_CHOICE, ("blur", "Blurred, to hide them (faces, number plates)")] + \
+                [c for c in SHARE_BACKGROUNDS if c[0] != "blur"]
         self.bg = replace(project.background)
-        if self.bg.mode not in dict(SHARE_BACKGROUNDS):
-            self.bg.mode = "blur"
+        if self.bg.mode not in dict(self.choices):
+            self.bg.mode = "erase" if self.remove else "blur"
         have = {f.key for f in available_formats()} | {"gif"}
         self.purposes = []
         for key, title, text, fmts in PURPOSES:
@@ -242,25 +271,22 @@ class SaveDialog(QDialog):
         self.group = QButtonGroup(self)
         self.radios: dict[str, QRadioButton] = {}
         self.bg_combo = QComboBox()
-        for k, t in SHARE_BACKGROUNDS:
+        for k, t in self.choices:
             self.bg_combo.addItem(t, k)
-        self.bg_combo.setCurrentIndex([k for k, _ in SHARE_BACKGROUNDS].index(self.bg.mode))
+        self.bg_combo.setCurrentIndex([k for k, _ in self.choices].index(self.bg.mode))
         self.bg_combo.activated.connect(self._bg_chosen)
         self.bg_label = QLabel()
         self.bg_label.setStyleSheet("color: #6b7480")
         remembered = settings().value("save_purpose", "share")
         for i, (key, title, text, _fmt) in enumerate(self.purposes):
+            if self.remove:
+                text = REMOVE_TEXTS.get(key, text)
             rb = QRadioButton(title)
             rb.setStyleSheet("font-weight: bold")
             self.group.addButton(rb, i)
             self.radios[key] = rb
             lay.addWidget(rb)
-            note = QLabel(text)
-            note.setWordWrap(True)
-            # A fixed width, so the wrapped height is known and nothing is cut off.
-            note.setFixedWidth(500)
-            note.setStyleSheet("color: #6b7480; margin-left: 24px")
-            lay.addWidget(note)
+            lay.addLayout(_note_row(text, 500))
             if key == "share":
                 row = QHBoxLayout()
                 row.setContentsMargins(24, 0, 0, 0)
@@ -314,7 +340,8 @@ class SaveDialog(QDialog):
         lay.addWidget(self.note)
 
         buttons = QDialogButtonBox()
-        self.ok = buttons.addButton("Remove background", QDialogButtonBox.AcceptRole)
+        self.ok = buttons.addButton("Remove objects" if self.remove else "Remove background",
+                                    QDialogButtonBox.AcceptRole)
         self.ok.setStyleSheet(PRIMARY_STYLE.replace("padding: 8px 18px", "padding: 5px 16px"))
         self.ok.setDefault(True)
         buttons.addButton(QDialogButtonBox.Cancel)
@@ -326,7 +353,7 @@ class SaveDialog(QDialog):
         lay.addWidget(buttons)
 
         stem = Path(project.video_path)
-        self._base = stem.with_name(f"{stem.stem} (no background)")
+        self._base = stem.with_name(f"{stem.stem} ({'objects removed' if self.remove else 'no background'})")
         self.group.idToggled.connect(lambda _i, on: on and self._update())
         self._update()
 
@@ -473,7 +500,17 @@ class BatchDialog(QDialog):
         self.count.setStyleSheet("color: #6b7480")
         lay.addWidget(self.count)
 
-        lay.addWidget(self._heading("What do you want to keep?"))
+        row = QHBoxLayout()
+        row.addWidget(self._heading("What do you want to"))
+        self.keep_it = QRadioButton("keep?")
+        self.remove_it = QRadioButton("remove?")
+        self.keep_it.setChecked(True)
+        for rb in (self.keep_it, self.remove_it):
+            rb.setStyleSheet("font-weight: bold; margin-top: 6px")
+            row.addWidget(rb)
+        row.addStretch(1)
+        self.remove_it.toggled.connect(self._mode_changed)
+        lay.addLayout(row)
         self.keep = QLineEdit()
         self.keep.setPlaceholderText("Type it: person, dog… (commas between several)")
         self.keep.textChanged.connect(self._update)
@@ -492,9 +529,7 @@ class BatchDialog(QDialog):
         self.bg_label = QLabel("Background:")
         row.addWidget(self.bg_label)
         self.bg_combo = QComboBox()
-        for k, t in SHARE_BACKGROUNDS:
-            if k != "video":
-                self.bg_combo.addItem(t, k)
+        self._fill_bg_choices()
         self.bg_combo.activated.connect(self._bg_chosen)
         row.addWidget(self.bg_combo, 1)
         lay.addLayout(row)
@@ -528,6 +563,27 @@ class BatchDialog(QDialog):
         lay.addWidget(buttons)
         self._update()
 
+    def mode(self) -> str:
+        return "remove" if self.remove_it.isChecked() else "keep"
+
+    def _fill_bg_choices(self) -> None:
+        self.bg_combo.clear()
+        if self.mode() == "remove":
+            choices = [ERASE_CHOICE, ("blur", "Blurred, to hide them (faces, number plates)"),
+                       ("colour", "A colour…"), ("image", "A picture…")]
+        else:
+            choices = [c for c in SHARE_BACKGROUNDS if c[0] != "video"]
+        for k, t in choices:
+            self.bg_combo.addItem(t, k)
+        self.bg.mode = choices[0][0]
+
+    def _mode_changed(self) -> None:
+        self.setWindowTitle("Remove objects from a folder" if self.mode() == "remove"
+                            else "Remove the background from a folder")
+        self.bg_label.setText("Where they were:" if self.mode() == "remove" else "Background:")
+        self._fill_bg_choices()
+        self._update()
+
     @staticmethod
     def _heading(text: str) -> QLabel:
         label = QLabel(text)
@@ -550,7 +606,7 @@ class BatchDialog(QDialog):
         videos = self.videos()
         self.count.setText(f"{len(videos)} video{'s' if len(videos) != 1 else ''} found"
                            if self.folder.text().strip() else "")
-        share = not FORMATS[self.format()].alpha
+        share = self.format() != "gif" and not FORMATS[self.format()].alpha
         self.bg_label.setVisible(share)
         self.bg_combo.setVisible(share)
         text = self.estimator(videos, self.phrases()) if (self.estimator and videos and self.phrases()) else ""
@@ -591,7 +647,8 @@ class BatchDialog(QDialog):
 
     def result_args(self):
         """(videos, phrases, format, background, output folder or None)."""
-        bg = replace(self.bg) if not FORMATS[self.format()].alpha else BackgroundSettings("transparent")
+        see_through = self.format() == "gif" or FORMATS[self.format()].alpha
+        bg = BackgroundSettings("transparent") if see_through else replace(self.bg)
         out = self.out.text().strip() if self.elsewhere.isChecked() else None
         return self.videos(), self.phrases(), self.format(), bg, out
 
@@ -604,10 +661,15 @@ class PhotoSaveDialog(QDialog):
         self.setWindowTitle("Remove background")
         self.project = project
         self.more = False
+        self.remove = project.mode == "remove"
         self.bg = replace(project.background)
-        if self.bg.mode not in ("blur", "colour", "image"):
-            self.bg.mode = "colour"
-            self.bg.colour = (255, 255, 255)
+        allowed = ("erase", "blur", "colour", "image") if self.remove else ("blur", "colour", "image")
+        if self.bg.mode not in allowed:
+            if self.remove:
+                self.bg.mode = "erase"
+            else:
+                self.bg.mode = "colour"
+                self.bg.colour = (255, 255, 255)
         lay = QVBoxLayout(self)
         lay.setSizeConstraint(QLayout.SetFixedSize)
         q = QLabel("How do you want the photo?")
@@ -615,23 +677,26 @@ class PhotoSaveDialog(QDialog):
         lay.addWidget(q)
         self.png = QRadioButton("See-through (PNG)")
         self.jpg = QRadioButton("On a new background (JPEG)")
-        for rb, text in ((self.png, "For editing, slides, documents and websites: everything but what you "
-                                    "kept is transparent."),
-                         (self.jpg, "To share or print. The background becomes:")):
+        png_text = ("For editing, slides, documents and websites: a see-through hole where the removed "
+                    "objects were." if self.remove else
+                    "For editing, slides, documents and websites: everything but what you kept is transparent.")
+        jpg_text = ("To share or print. Where the removed objects were becomes:" if self.remove else
+                    "To share or print. The background becomes:")
+        for rb, text in ((self.png, png_text), (self.jpg, jpg_text)):
             rb.setStyleSheet("font-weight: bold")
             lay.addWidget(rb)
-            note = QLabel(text)
-            note.setWordWrap(True)
-            note.setFixedWidth(480)
-            note.setStyleSheet("color: #6b7480; margin-left: 24px")
-            lay.addWidget(note)
+            lay.addLayout(_note_row(text, 480))
         row = QHBoxLayout()
         row.setContentsMargins(24, 0, 0, 0)
         self.bg_combo = QComboBox()
-        for k, t in (("colour", "A colour… (white to start with)"), ("blur", "The original background, blurred"),
-                     ("image", "A picture…")):
+        options = [("colour", "A colour… (white to start with)"), ("blur", "The original background, blurred"),
+                   ("image", "A picture…")]
+        if self.remove:
+            options = [("erase", "Erased: painted in from around it"), ("blur", "Blurred (to hide it)"),
+                       ("colour", "A colour…"), ("image", "A picture…")]
+        for k, t in options:
             self.bg_combo.addItem(t, k)
-        self.bg_combo.setCurrentIndex([self.bg_combo.itemData(i) for i in range(3)].index(self.bg.mode))
+        self.bg_combo.setCurrentIndex([k for k, _ in options].index(self.bg.mode))
         self.bg_combo.activated.connect(self._bg_chosen)
         row.addWidget(self.bg_combo, 1)
         lay.addLayout(row)
@@ -654,7 +719,7 @@ class PhotoSaveDialog(QDialog):
         buttons.rejected.connect(self.reject)
         lay.addWidget(buttons)
         src = Path(project.video_path)
-        self._base = src.with_name(f"{src.stem} (no background)")
+        self._base = src.with_name(f"{src.stem} ({'objects removed' if self.remove else 'no background'})")
         self.png.toggled.connect(self._update)
         self._update()
 

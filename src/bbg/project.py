@@ -97,6 +97,7 @@ class Project:
         self.track = TrackSettings()
         self.backend = "sam3"
         self.trim: tuple[int, int] | None = None  # (first, last) frame used; None = all
+        self.mode = "keep"  # keep: the picked (ticked) objects stay; remove: they go, the rest stays
         # owners[obj] = list of owner keys; written[obj][frame] = index into it, -1 = none
         self.owner_tables: dict[int, list[str]] = {}
         self._written: dict[int, np.ndarray] = {}
@@ -136,6 +137,7 @@ class Project:
         p.backend = data.get("backend", "sam3")
         if data.get("trim"):
             p.set_trim(*data["trim"])
+        p.mode = data.get("mode", "keep")
         p.owner_tables = {int(k): v for k, v in data.get("owner_tables", {}).items()}
         p._next_id = data.get("next_id", max(p.objects, default=0) + 1)
         for obj in p.objects:
@@ -163,6 +165,7 @@ class Project:
             "track": self.track.to_dict(),
             "backend": self.backend,
             "trim": list(self.trim) if self.trim else None,
+            "mode": self.mode,
             "owner_tables": {str(k): v for k, v in self.owner_tables.items()},
             "next_id": self._next_id,
         }

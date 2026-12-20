@@ -70,3 +70,20 @@ def test_export_with_soft_edges(project, backend, tmp_path, tiny_matter):
     project.edges.hair = True
     rep = export(project, str(tmp_path / "soft.mov"), "prores4444", matter=tiny_matter)
     assert rep.frames == 10 and not rep.warnings
+
+
+def test_soft_edges_in_remove_mode(project, backend, tmp_path, tiny_matter):
+    from bbg.export import export
+    from bbg.selection import Selection
+    from bbg.tracking import Tracker
+
+    sel = Selection(project, backend)
+    sel.find(0, "ball")
+    sel.close()
+    project.set_trim(0, 5)
+    Tracker(project, backend).run()
+    project.edges.hair = True
+    project.mode = "remove"
+    project.background.mode = "erase"
+    rep = export(project, str(tmp_path / "gone.mp4"), "h264", matter=tiny_matter)
+    assert rep.frames == 6 and not rep.warnings

@@ -263,6 +263,31 @@ Three steps. The blue bar above the picture always says what to do next.
 BBG saves its work as you go. The `.bbg` folder next to your video can be
 deleted once you're happy with the result; it can be large.
 
+### Remove objects instead (keep everything else)
+
+At the top right, switch from **Keep what I pick** to **Remove what I pick**.
+Now whatever you pick (type it, click it or draw round it, as before) is
+what goes, and everything else stays. Press **Remove objects…** and choose
+what fills the space:
+
+| Choose | You get |
+|---|---|
+| **Erased: filled in from the rest of the video** (MP4) | The object disappears: BBG fills its place with what's behind it, taken from other moments of the video where that spot is visible (it lines the frames up, so a moving camera is fine). Where the background is never seen (something that never moves) it's painted in from around it, which looks softer |
+| **Blurred, to hide them** (MP4) | The object is blurred out: faces, number plates |
+| **A colour / a picture** (MP4) | The object's shape filled with it |
+| **To edit in a video editor** / **For a web page** / **As a GIF** | A see-through hole where the object was, to fill in your own way |
+
+Erasing works best when the object moves about, or the camera does. Pick
+anything else that moves (another person, say) as an object too, even if
+you untick it: BBG then never copies it into the gap. **Edges → Grow** a
+little if a faint outline of the object is left.
+
+For photos, the same switch works; there are no other frames, so an
+erased object is painted in from around it. For folders, choose
+**remove?** at the top of the folder window. On the command line:
+`bbg-cli export clip.bbg out.mp4 --format h264 --mode remove --background erase`,
+or `bbg-cli batch FOLDER --phrase person --remove`.
+
 ### Photos
 
 Open or drag in a photo (JPEG, PNG, WebP, TIFF, or an iPhone's HEIC) just
@@ -495,6 +520,7 @@ the synthetic test backend, not SAM.
 | `install.sh`, `BBG.app` (macOS) | done | shellcheck; bundle and launcher tests with a stubbed `osascript`; install flows run on Linux; the Python download-and-install step run against stubs (good download, wrongly signed download, cancelled password). **Not yet run on a Mac**: whether the menu bar and Dock say "BBG" (rather than "Python"), installing python.org's Python, and opening a video dropped on the Dock icon are untested |
 | SAM 3 download on Windows (ModelScope, resumable, SHA-256 checked, Hugging Face fallback) | done | `tests/test_download.py` against a local web server: a dropped connection resumes, a corrupted file is refused, a missing file isn't retried, the Hugging Face fallback. the real download from ModelScope (all 3.4 GB, every checksum good, 130 s) |
 | Soft edges (`bbg/matting.py`: ViTMatte small, plus blur-fusion foreground colours) | done | `tests/test_matting.py` (the trimap, the colours, and the model plumbing with a tiny random ViTMatte); by hand with the real model on the real clip: no halo, 0.7 s per 960×540 frame on a 4-core CPU |
+| Remove mode and erasing (`bbg/erase.py`: frames lined up with ORB + RANSAC homographies, filled from the nearest frames showing background, then Telea inpainting) | done | `tests/test_remove.py` (erasing the moving ball matches the true background, error under 8 levels, under half of inpainting's; a see-through hole; the CLI), the window and folder tests; by hand on the real clip: the boy erased cleanly from a moving scene, 0.24 s per frame |
 | Social media: reframing, size limits, GIF (`bbg/reframe.py`) | done | `tests/test_social.py` (crop sizes, the crop following the moving ball smoothly, a 9:16 MP4 under a size, see-through and square GIFs with exact timing); by hand on the real clip: the vertical crop keeps both children in view, 1.73 MB against a 2 MB limit |
 | Choosing the PyTorch build for the graphics (`windows/gpu.ps1`, `windows/torch_check.py`) | done | `tests/test_gpu.ps1` under Windows PowerShell 5.1 in the Windows CI job: which build for which card and driver (RTX 40 and 50, GTX 10, Titan V, old drivers, cards too old), the driver query compiling, the nvidia-smi fallback with a fake nvidia-smi; `tests/test_torch_device.py`: a card that can't compute is passed over. **Asking a real NVIDIA driver (nvcuda.dll) is untested: no GPU on that machine** |
 | `BBG-Setup.exe` (Inno Setup, `windows/BBG-Setup.iss`) | done | built by the Windows CI job from BBG's tracked files, run silently there (install, check, uninstall), and published from main as the `setup-latest` release. Signed only if a `WINDOWS_CERT_PFX` secret is set; **the wizard itself has only been run silently** |
